@@ -10,8 +10,8 @@ services:
     name: trustvault
     runtime: node
     plan: free
-    # Install server deps, install client deps, and build client/dist
-    buildCommand: npm --prefix server ci && npm --prefix client ci && npm --prefix client run build
+    # Install server prod deps, install client deps (including Vite devDep even under NODE_ENV=production), and build client/dist
+    buildCommand: npm --prefix server ci --omit=dev && npm --prefix client ci --include=dev && npm --prefix client run build
     # On paid Render plans, move migrations to `preDeployCommand: npm --prefix server run migrate`
     # and set `startCommand: node server/src/server.js`.
     # On the free plan (where preDeployCommand is unavailable), run idempotent migrations before boot:
