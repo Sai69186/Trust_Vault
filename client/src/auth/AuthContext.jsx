@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react';
-import { apiFetch, clearCsrfToken } from '../api.js';
-
-const AuthContext = createContext(null);
+import { useEffect, useState } from 'react';
+import { apiFetch, clearCsrfToken, setUnauthorizedHandler } from '../api.js';
+import { AuthContext } from './useAuth.js';
 
 /**
  * Holds authentication state in React memory only (never localStorage or sessionStorage).
@@ -13,13 +12,21 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearCsrfToken();
+      setUser(null);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
     let active = true;
 
     async function loadCurrentUser() {
       try {
-        const data = await apiFetch('/api/auth/me');
+        const data = await apiFetch('/api/auth/session');
         if (active) {
-          setUser(data.user);
+          setUser(data?.user ?? null);
         }
       } catch {
         if (active) {
@@ -59,9 +66,17 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
-    await apiFetch('/api/auth/logout', { method: 'POST' });
-    clearCsrfToken();
-    setUser(null);
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch (err) {
+      // If the session already expired or was invalidated (401), still clear local state.
+      if (err.status !== 401) {
+        throw err;
+      }
+    } finally {
+      clearCsrfToken();
+      setUser(null);
+    }
   }
 
   return (
@@ -69,12 +84,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used inside AuthProvider');
-  }
-  return ctx;
 }

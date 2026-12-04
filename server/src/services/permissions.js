@@ -1,164 +1,94 @@
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+import { getPool } from '../db.js';
 
-export const DOCUMENT_ACTIONS = new Set([
-  'view',
-  'download',
-  'share',
-  'revoke',
-  'delete',
-  'read_audit',
-]);
+// PostgreSQL UUID syntax (8-4-4-4-12 hex digits) checked before querying to prevent 22P02 cast errors.
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const ACTIONS = ['view', 'download', 'share', 'revoke', 'delete', 'read_audit'];
+
+export class NotFoundError extends Error {
+  constructor(message = 'Not found') {
+    super(message);
+    this.name = 'NotFoundError';
+  }
+}
+
+export class ForbiddenError extends Error {
+  constructor(message = 'Forbidden') {
+    super(message);
+    this.name = 'ForbiddenError';
+  }
+}
 
 /**
- * Single central authorization gate for every API request that touches a document.
+ * Single central authorization gate for every API request touching a document.
  *
- * Security Rules enforced here:
- * - Rule 1: Every document request goes through authorize(user, documentId, action, client).
- * - Rule 2: Reads ownership and document_shares directly from PostgreSQL on every call
+ * Security Rules enforced:
+ * - Rule 1: Every document request passes through authorize(user, documentId, action, client).
+ * - Rule 2: Reads documents and active shares directly from PostgreSQL on every call
  *   (no session, cookie, JWT, React state, or in-memory permission caching).
- * - Rule 3: Missing document or zero access -> 404 { error: "Not found" } so callers cannot
- *   enumerate document IDs. View-only user requesting download -> 403 { error: "Forbidden" }.
+ * - Rule 3: Missing/deleted document, malformed UUID, unauthenticated caller, or no active
+ *   share throws NotFoundError (404) so attackers cannot enumerate document IDs.
+ *   View-only share asking to download throws ForbiddenError (403).
  * - Rule 4: Only owner or role='admin' can share, revoke, delete, or read_audit.
  */
-export async function authorize(user, documentId, action, client) {
-  if (!client || client.inTransaction !== true) {
-    throw new Error('authorize() must be called with an active withTransaction() client');
-  }
-  if (!DOCUMENT_ACTIONS.has(action)) {
-    throw new Error(`Unsupported document authorization action: ${action}`);
+export async function authorize(user, documentId, action, client = getPool()) {
+  if (!ACTIONS.includes(action)) {
+    throw new Error(`Unknown authorization action: ${action}`);
   }
 
   if (!user || !user.id) {
-    return {
-      allowed: false,
-      status: 401,
-      error: 'Authentication required',
-      reason: 'unauthenticated',
-      document: null,
-      isUuid: UUID_REGEX.test(String(documentId ?? '')),
-    };
+    throw new NotFoundError('Not found');
   }
 
-  // Reject non-UUID document IDs before querying PostgreSQL (prevents 22P02 UUID cast errors)
-  // and return 404 Not found so malformed IDs are indistinguishable from missing documents.
-  if (!UUID_REGEX.test(String(documentId ?? ''))) {
-    return {
-      allowed: false,
-      status: 404,
-      error: 'Not found',
-      reason: 'invalid_document_id',
-      document: null,
-      isUuid: false,
-    };
+  // Never pass a non-UUID string to PostgreSQL `WHERE id = $1` (22P02 would cause a 500).
+  if (typeof documentId !== 'string' || !UUID_REGEX.test(documentId)) {
+    throw new NotFoundError('Not found');
   }
 
-  // Query document metadata + this specific user's share row live from PostgreSQL.
-  // Intentionally omits `content` (bytea) so metadata/permission checks stay lightweight.
-  const result = await client.query(
-    `SELECT
-       d.id,
-       d.owner_id,
-       d.title,
-       d.original_filename,
-       d.mime_type,
-       d.size_bytes,
-       d.sha256_hex,
-       d.created_at,
-       d.updated_at,
-       u.email AS owner_email,
-       u.name AS owner_name,
-       ds.permission AS share_permission
-     FROM documents d
-     JOIN users u ON u.id = d.owner_id
-     LEFT JOIN document_shares ds
-       ON ds.document_id = d.id AND ds.user_id = $2
-     WHERE d.id = $1`,
+  // Fresh DB query on every call; excludes soft-deleted documents and omits file bytes.
+  const docResult = await client.query(
+    `SELECT id, owner_id, title, original_filename, mime_type, size_bytes, created_at
+     FROM documents
+     WHERE id = $1 AND deleted_at IS NULL`,
+    [documentId]
+  );
+
+  if (docResult.rows.length === 0) {
+    throw new NotFoundError('Not found');
+  }
+
+  const doc = docResult.rows[0];
+
+  // Owner and admin have full access to all 6 document actions.
+  if (user.role === 'admin' || doc.owner_id === user.id) {
+    return { doc, permission: 'owner' };
+  }
+
+  // Check for an active (non-revoked) share for this user.
+  const shareResult = await client.query(
+    `SELECT permission
+     FROM shares
+     WHERE document_id = $1 AND user_id = $2 AND revoked_at IS NULL`,
     [documentId, user.id]
   );
 
-  if (result.rows.length === 0) {
-    return {
-      allowed: false,
-      status: 404,
-      error: 'Not found',
-      reason: 'document_not_found',
-      document: null,
-      isUuid: true,
-    };
+  if (shareResult.rows.length === 0) {
+    throw new NotFoundError('Not found');
   }
 
-  const doc = result.rows[0];
-  const isOwner = doc.owner_id === user.id;
-  const isAdmin = user.role === 'admin';
-  const sharePermission = doc.share_permission; // 'view' | 'download' | null
+  const { permission } = shareResult.rows[0];
 
-  // Rule 3: Stranger with no share entry gets 404 (hides document existence).
-  if (!isOwner && !isAdmin && !sharePermission) {
-    return {
-      allowed: false,
-      status: 404,
-      error: 'Not found',
-      reason: 'no_document_access',
-      document: doc,
-      isUuid: true,
-    };
-  }
-
-  // Rule 4: Owner and admin are authorized for all 6 document actions.
-  if (isOwner || isAdmin) {
-    return {
-      allowed: true,
-      document: doc,
-      effectivePermission: isOwner ? 'owner' : 'admin',
-      isOwner,
-      isAdmin,
-      isUuid: true,
-    };
-  }
-
-  // Shared recipient: allowed to 'view' always, and 'download' only with 'download' permission.
   if (action === 'view') {
-    return {
-      allowed: true,
-      document: doc,
-      effectivePermission: sharePermission,
-      isOwner: false,
-      isAdmin: false,
-      isUuid: true,
-    };
+    return { doc, permission };
   }
 
   if (action === 'download') {
-    if (sharePermission === 'download') {
-      return {
-        allowed: true,
-        document: doc,
-        effectivePermission: 'download',
-        isOwner: false,
-        isAdmin: false,
-        isUuid: true,
-      };
+    if (permission !== 'download') {
+      throw new ForbiddenError('Forbidden');
     }
-
-    // Rule 3: View-only user asking to download -> 403 Forbidden.
-    return {
-      allowed: false,
-      status: 403,
-      error: 'Forbidden',
-      reason: 'view_only_cannot_download',
-      document: doc,
-      isUuid: true,
-    };
+    return { doc, permission };
   }
 
-  // Rule 4: Shared users (view or download) cannot share, revoke, delete, or read_audit -> 403.
-  return {
-    allowed: false,
-    status: 403,
-    error: 'Forbidden',
-    reason: 'owner_or_admin_required',
-    document: doc,
-    isUuid: true,
-  };
+  // 'share', 'revoke', 'delete', 'read_audit' are forbidden for non-owner/non-admin recipients.
+  throw new ForbiddenError('Forbidden');
 }

@@ -1,74 +1,104 @@
 import express from 'express';
 import { z } from 'zod';
 import { withTransaction } from '../db.js';
+import { loadDocument } from '../middleware/loadDocument.js';
 import {
-  getAllAuditLogs,
-  getDocumentAuditLogs,
-  verifyAuditChain,
-  writeAuditLog,
+  listAdminAuditLogs,
+  listDocumentAuditLogs,
+  listMyDocumentAuditLogs,
+  verifyChain,
+  writeAudit,
 } from '../services/audit.js';
-import { requireAdmin } from '../middleware/requireAuth.js';
 
-const paginationSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(100),
-  offset: z.coerce.number().int().min(0).default(0),
+const AUDIT_ACTIONS = [
+  'upload',
+  'share',
+  'revoke',
+  'view',
+  'download',
+  'delete',
+  'login',
+  'login_failed',
+  'logout',
+  'access_denied',
+];
+
+const optionalNonEmptyString = (val) =>
+  typeof val === 'string' && val.trim() === '' ? undefined : val;
+
+const pageQuerySchema = z.object({
+  page: z.preprocess(
+    optionalNonEmptyString,
+    z.coerce.number().int().min(1, 'page must be >= 1').default(1)
+  ),
 });
 
-export function createAuditRouter({ pool, requireAuth, loadDocument }) {
+const adminAuditQuerySchema = z.object({
+  action: z.preprocess(optionalNonEmptyString, z.enum(AUDIT_ACTIONS).optional()),
+  username: z.preprocess(optionalNonEmptyString, z.string().trim().max(100).optional()),
+  page: z.preprocess(
+    optionalNonEmptyString,
+    z.coerce.number().int().min(1, 'page must be >= 1').default(1)
+  ),
+});
+
+/**
+ * Read-only (GET only) audit router.
+ * No routes or methods exist to edit or delete audit_log rows.
+ */
+export function createAuditRouter({ pool, requireAuth }) {
   const router = express.Router();
+
+  // Hides admin audit endpoints from non-admins with 404 Not found and logs access_denied.
+  function requireAdmin404(attempted) {
+    return async (req, res, next) => {
+      if (!req.user || req.user.role !== 'admin') {
+        if (req.user) {
+          await withTransaction(async (client) => {
+            await writeAudit(client, {
+              req,
+              actor: req.user,
+              action: 'access_denied',
+              details: {
+                attempted,
+                path: req.path,
+              },
+            });
+          }, pool);
+        }
+        return res.status(404).json({ error: 'Not found' });
+      }
+      return next();
+    };
+  }
 
   router.use(requireAuth);
 
-  // Document-scoped audit log: must pass authorize(user, id, 'read_audit', client)
-  // so only the document owner or role='admin' can read it (Rule 4).
-  router.get(
-    '/documents/:id/audit',
-    loadDocument('read_audit', async (req, res, client) => {
-      const { limit, offset } = paginationSchema.parse(req.query);
-
-      await writeAuditLog(client, {
-        actorId: req.user.id,
-        actorEmail: req.user.email,
-        action: 'audit_read',
-        documentId: req.document.id,
-        documentTitle: req.document.title,
-        ipAddress: req.ip,
-      });
-
-      const logs = await getDocumentAuditLogs(client, req.document.id, {
-        limit,
-        offset,
-      });
-
-      return { status: 200, json: { logs } };
-    })
-  );
-
-  // Global audit log + hash-chain integrity verification (admin only).
-  router.get('/audit', requireAdmin, async (req, res) => {
-    const { limit, offset } = paginationSchema.parse(req.query);
-
-    const result = await withTransaction(async (client) => {
-      await writeAuditLog(client, {
-        actorId: req.user.id,
-        actorEmail: req.user.email,
-        action: 'audit_read',
-        details: { scope: 'global', limit, offset },
-        ipAddress: req.ip,
-      });
-
-      const logs = await getAllAuditLogs(client, { limit, offset });
-      const chainIntegrity = await verifyAuditChain(client);
-      return { logs, chainIntegrity };
-    }, pool);
-
-    res.json(result);
+  // Document-scoped audit log: owner or admin only via loadDocument('read_audit').
+  router.get('/documents/:id/audit', loadDocument('read_audit'), async (req, res) => {
+    const { page } = pageQuerySchema.parse(req.query);
+    const logs = await listDocumentAuditLogs(pool, req.document.id, page);
+    return res.json({ logs, page, per_page: 50 });
   });
 
-  // Dedicated hash-chain verification endpoint (admin only).
-  router.get('/audit/verify', requireAdmin, async (req, res) => {
-    const chainIntegrity = await verifyAuditChain(pool);
-    res.json(chainIntegrity);
+  // All audit entries across documents owned by the signed-in user.
+  router.get('/audit/mine', async (req, res) => {
+    const { page } = pageQuerySchema.parse(req.query);
+    const logs = await listMyDocumentAuditLogs(pool, req.user.id, page);
+    return res.json({ logs, page, per_page: 50 });
+  });
+
+  // Admin-only hash-chain verification endpoint (returns 404 to non-admins).
+  router.get('/audit/verify', requireAdmin404('verify_audit'), async (req, res) => {
+    const result = await verifyChain(pool);
+    return res.json(result);
+  });
+
+  // Admin-only global audit log with parameterized action & username filters.
+  router.get('/audit', requireAdmin404('read_global_audit'), async (req, res) => {
+    const { action, username, page } = adminAuditQuerySchema.parse(req.query);
+    const logs = await listAdminAuditLogs(pool, { action, username, page });
+    return res.json({ logs, page, per_page: 50 });
   });
 
   return router;

@@ -1,73 +1,66 @@
-import { create as createContentDisposition } from 'content-disposition';
 import { withTransaction } from '../db.js';
-import { authorize } from '../services/permissions.js';
-import { writeAuditLog } from '../services/audit.js';
+import { writeAudit } from '../services/audit.js';
+import { authorize, ForbiddenError, NotFoundError } from '../services/permissions.js';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Route wrapper middleware for every endpoint that touches a specific document.
+ * Records a single `access_denied` audit row in its own transaction when an
+ * authenticated user is denied by authorize(). Only attaches `documentId` if
+ * that document actually exists in `documents` so the FK constraint stays valid.
+ */
+async function logAccessDenied(req, action) {
+  if (!req.user) {
+    return;
+  }
+
+  const rawId = String(req.params.id ?? '');
+  await withTransaction(async (client) => {
+    let existingDocId = null;
+    if (UUID_REGEX.test(rawId)) {
+      const exists = await client.query('SELECT id FROM documents WHERE id = $1', [rawId]);
+      existingDocId = exists.rows[0]?.id ?? null;
+    }
+
+    await writeAudit(client, {
+      req,
+      actor: req.user,
+      action: 'access_denied',
+      documentId: existingDocId,
+      details: {
+        attempted: action,
+        document_id_attempted: rawId,
+      },
+    });
+  }, req.db);
+}
+
+/**
+ * Express middleware enforcing central document authorization via authorize().
  *
  * Security design:
- * - Rule 1: Forces every document route through authorize(req.user, id, action, client).
- * - Rule 6: Executes authorize(), the document operation, and the audit_log write
- *   inside ONE PostgreSQL transaction via withTransaction().
- * - Denied attempts commit an `access_denied` audit_log entry before returning 403 or 404.
- * - Responses (JSON or file download bytes) are only sent AFTER the transaction commits.
+ * - Attaches `req.document` and `req.permission` only after authorize() succeeds.
+ * - Maps NotFoundError -> 404 { error: 'Not found' } and ForbiddenError -> 403 { error: 'Forbidden' }
+ *   without ever leaking the document title or ID in error responses.
+ * - Logs one `access_denied` audit_log entry whenever req.user exists.
  */
-export function createLoadDocument(pool) {
-  return function loadDocument(action, handler) {
-    return async function documentRouteMiddleware(req, res, next) {
-      try {
-        const result = await withTransaction(async (client) => {
-          const authResult = await authorize(req.user, req.params.id, action, client);
-
-          if (!authResult.allowed) {
-            await writeAuditLog(client, {
-              actorId: req.user?.id ?? null,
-              actorEmail: req.user?.email ?? null,
-              action: 'access_denied',
-              documentId: authResult.isUuid ? req.params.id : null,
-              documentTitle: authResult.document?.title ?? null,
-              details: {
-                attemptedAction: action,
-                status: authResult.status,
-                reason: authResult.reason,
-              },
-              ipAddress: req.ip,
-            });
-
-            return {
-              denied: true,
-              status: authResult.status,
-              json: { error: authResult.error },
-            };
-          }
-
-          req.document = authResult.document;
-          req.documentPermission = authResult.effectivePermission;
-          req.isDocumentOwnerOrAdmin = authResult.isOwner || authResult.isAdmin;
-
-          return handler(req, res, client);
-        }, pool);
-
-        if (result?.denied) {
-          return res.status(result.status).json(result.json);
-        }
-
-        if (result?.download) {
-          const { buffer, mimeType, filename, sha256Hex } = result.download;
-          res.setHeader('Content-Type', mimeType);
-          // RFC 6266 safe attachment header so browsers download instead of rendering inline.
-          res.setHeader('Content-Disposition', createContentDisposition(filename));
-          res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('Cache-Control', 'no-store');
-          res.setHeader('X-Content-SHA256', sha256Hex);
-          return res.status(200).send(buffer);
-        }
-
-        return res.status(result?.status ?? 200).json(result?.json ?? {});
-      } catch (err) {
-        return next(err);
+export function loadDocument(action) {
+  return async function loadDocumentMiddleware(req, res, next) {
+    try {
+      const { doc, permission } = await authorize(req.user, req.params.id, action, req.db);
+      req.document = doc;
+      req.permission = permission;
+      return next();
+    } catch (err) {
+      if (err instanceof NotFoundError) {
+        await logAccessDenied(req, action);
+        return res.status(404).json({ error: 'Not found' });
       }
-    };
+      if (err instanceof ForbiddenError) {
+        await logAccessDenied(req, action);
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+      return next(err);
+    }
   };
 }

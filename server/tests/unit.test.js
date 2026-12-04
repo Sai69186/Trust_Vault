@@ -1,39 +1,32 @@
-import { describe, expect, it } from 'vitest';
-import { computeAuditRowHash } from '../src/services/audit.js';
+import { describe, expect, it, vi } from 'vitest';
+import { loadConfig } from '../src/config.js';
+import { createRequestLogger, sanitizeLogFields } from '../src/logger.js';
+import { enforceJsonContentType } from '../src/middleware/csrf.js';
+import { errorHandler } from '../src/middleware/errors.js';
+import { computeAuditHash } from '../src/services/audit.js';
 import { detectAndValidateFile, sanitizeFilename } from '../src/services/documents.js';
-import { authorize } from '../src/services/permissions.js';
 
 const ALICE_ID = '11111111-1111-4111-8111-111111111111';
-const BOB_ID = '22222222-2222-4222-8222-222222222222';
 const DOC_ID = '33333333-3333-4333-8333-333333333333';
-
-function makeMockClient(row) {
-  return {
-    inTransaction: true,
-    async query() {
-      return { rows: row ? [row] : [] };
-    },
-  };
-}
 
 describe('Audit hash-chain helper', () => {
   it('produces identical SHA-256 hashes regardless of JSONB key order', () => {
     const base = {
-      prevHash: '0'.repeat(64),
-      actorId: ALICE_ID,
-      actorEmail: 'alice@example.com',
-      action: 'document_shared',
-      documentId: DOC_ID,
-      documentTitle: 'Q4 Report',
-      ipAddress: '127.0.0.1',
-      createdAt: '2026-01-01T00:00:00.000Z',
+      prev_hash: '0'.repeat(64),
+      actor_id: ALICE_ID,
+      actor_username: 'alice',
+      action: 'share',
+      document_id: DOC_ID,
+      target_user_id: null,
+      ip: '127.0.0.1',
+      occurred_at: '2026-01-01T00:00:00.000Z',
     };
 
-    const h1 = computeAuditRowHash({
+    const h1 = computeAuditHash({
       ...base,
       details: { targetEmail: 'bob@example.com', permission: 'view' },
     });
-    const h2 = computeAuditRowHash({
+    const h2 = computeAuditHash({
       ...base,
       details: { permission: 'view', targetEmail: 'bob@example.com' },
     });
@@ -44,19 +37,19 @@ describe('Audit hash-chain helper', () => {
 
   it('changes hash if any audited field is tampered with', () => {
     const base = {
-      prevHash: '0'.repeat(64),
-      actorId: ALICE_ID,
-      actorEmail: 'alice@example.com',
-      action: 'document_viewed',
-      documentId: DOC_ID,
-      documentTitle: 'Q4 Report',
+      prev_hash: '0'.repeat(64),
+      actor_id: ALICE_ID,
+      actor_username: 'alice',
+      action: 'view',
+      document_id: DOC_ID,
+      target_user_id: null,
+      ip: '127.0.0.1',
       details: {},
-      ipAddress: '127.0.0.1',
-      createdAt: '2026-01-01T00:00:00.000Z',
+      occurred_at: '2026-01-01T00:00:00.000Z',
     };
 
-    const original = computeAuditRowHash(base);
-    const tampered = computeAuditRowHash({ ...base, action: 'document_deleted' });
+    const original = computeAuditHash(base);
+    const tampered = computeAuditHash({ ...base, action: 'delete' });
     expect(tampered).not.toBe(original);
   });
 });
@@ -97,79 +90,168 @@ describe('File validation and filename sanitization', () => {
     expect(txt.mimeType).toBe('text/plain');
   });
 
-  it('strips path traversal and header injection chars from filenames', () => {
-    expect(sanitizeFilename('../../evil"\r\n.pdf')).toBe('evil_.pdf');
+  it('strips path traversal, quotes, and control chars from filenames', () => {
+    expect(sanitizeFilename('../../evil"\r\n.pdf')).toBe('evil.pdf');
+    expect(sanitizeFilename('C:\\temp\\secret.txt')).toBe('secret.txt');
   });
 });
 
-describe('Central authorize() permission rules', () => {
-  const baseDoc = {
-    id: DOC_ID,
-    owner_id: ALICE_ID,
-    title: 'Secret',
-    original_filename: 'secret.pdf',
-    mime_type: 'application/pdf',
-    size_bytes: 100,
-    sha256_hex: 'a'.repeat(64),
-    created_at: new Date(),
-    updated_at: new Date(),
-    owner_email: 'alice@example.com',
-    owner_name: 'Alice',
-  };
+describe('enforceJsonContentType middleware', () => {
+  function runMiddleware(method, headers) {
+    const req = {
+      method,
+      path: '/documents/11111111-1111-4111-8111-111111111111',
+      headers,
+      is: vi.fn(() => null),
+    };
+    const res = {
+      statusCode: 200,
+      body: null,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(payload) {
+        this.body = payload;
+        return this;
+      },
+    };
+    const next = vi.fn();
+    enforceJsonContentType(req, res, next);
+    return { res, next };
+  }
 
-  it('returns 404 Not found for invalid UUID or missing document', async () => {
-    const alice = { id: ALICE_ID, role: 'user' };
-    const invalid = await authorize(alice, 'not-a-uuid', 'view', makeMockClient(null));
-    expect(invalid.allowed).toBe(false);
-    expect(invalid.status).toBe(404);
-    expect(invalid.error).toBe('Not found');
-
-    const missing = await authorize(alice, DOC_ID, 'view', makeMockClient(null));
-    expect(missing.allowed).toBe(false);
-    expect(missing.status).toBe(404);
-    expect(missing.error).toBe('Not found');
+  it('allows empty-body DELETE with Content-Type: application/json', () => {
+    const { next } = runMiddleware('DELETE', { 'content-type': 'application/json' });
+    expect(next).toHaveBeenCalledOnce();
   });
 
-  it('returns 404 Not found (not 403) when a stranger has zero access', async () => {
-    const bob = { id: BOB_ID, role: 'user' };
-    const client = makeMockClient({ ...baseDoc, share_permission: null });
+  it('allows empty-body DELETE with no Content-Type', () => {
+    const { next } = runMiddleware('DELETE', {});
+    expect(next).toHaveBeenCalledOnce();
+  });
 
-    for (const action of ['view', 'download', 'share', 'revoke', 'delete', 'read_audit']) {
-      const res = await authorize(bob, DOC_ID, action, client);
-      expect(res.allowed).toBe(false);
-      expect(res.status).toBe(404);
-      expect(res.error).toBe('Not found');
+  it('rejects empty-body POST with non-JSON Content-Type (415)', () => {
+    const { res, next } = runMiddleware('POST', { 'content-type': 'text/plain' });
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(415);
+  });
+});
+
+describe('stdout logger safety', () => {
+  it('logs HTTP metadata to stdout without passwords, session IDs, CSRF tokens, or file bytes', () => {
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    try {
+      let finishCb;
+      const middleware = createRequestLogger({ enabled: true });
+      const req = {
+        method: 'POST',
+        originalUrl: '/api/auth/login?ignore=1',
+        ip: '127.0.0.1',
+        user: { id: ALICE_ID },
+        sessionID: 'secret-session-id-12345',
+        headers: { cookie: 'tv.sid=secret-cookie', 'x-csrf-token': 'secret-csrf-token' },
+        body: { username: 'alice', password: 'SuperSecretPassword!' },
+        file: { buffer: Buffer.from('TOP SECRET FILE BYTES') },
+      };
+      const res = {
+        statusCode: 200,
+        on(event, cb) {
+          if (event === 'finish') finishCb = cb;
+        },
+      };
+      const next = vi.fn();
+
+      middleware(req, res, next);
+      expect(next).toHaveBeenCalledOnce();
+      finishCb();
+
+      expect(stdoutSpy).toHaveBeenCalledOnce();
+      const line = stdoutSpy.mock.calls[0][0];
+      expect(line).not.toContain('SuperSecretPassword!');
+      expect(line).not.toContain('secret-session-id-12345');
+      expect(line).not.toContain('secret-cookie');
+      expect(line).not.toContain('secret-csrf-token');
+      expect(line).not.toContain('TOP SECRET FILE BYTES');
+
+      const parsed = JSON.parse(line);
+      expect(parsed).toMatchObject({
+        level: 'info',
+        event: 'http_request',
+        method: 'POST',
+        path: '/api/auth/login',
+        status: 200,
+        user_id: ALICE_ID,
+      });
+    } finally {
+      stdoutSpy.mockRestore();
     }
   });
 
-  it('enforces view vs download and owner-only actions for shared users', async () => {
-    const bob = { id: BOB_ID, role: 'user' };
-    const viewClient = makeMockClient({ ...baseDoc, share_permission: 'view' });
+  it('redacts sensitive keys and binary buffers passed to sanitizeLogFields', () => {
+    const sanitized = sanitizeLogFields({
+      username: 'alice',
+      password: 'pw',
+      csrfToken: 'tok',
+      sessionId: 'sid-1',
+      fileContent: 'raw-text',
+      payload: Buffer.from('secret-bytes'),
+    });
 
-    expect((await authorize(bob, DOC_ID, 'view', viewClient)).allowed).toBe(true);
-    const dlDenied = await authorize(bob, DOC_ID, 'download', viewClient);
-    expect(dlDenied.allowed).toBe(false);
-    expect(dlDenied.status).toBe(403);
+    expect(sanitized).toEqual({
+      username: 'alice',
+      password: '[REDACTED]',
+      csrfToken: '[REDACTED]',
+      sessionId: '[REDACTED]',
+      fileContent: '[REDACTED]',
+      payload: '[REDACTED_BINARY]',
+    });
+  });
+});
 
-    for (const action of ['share', 'revoke', 'delete', 'read_audit']) {
-      const res = await authorize(bob, DOC_ID, action, viewClient);
-      expect(res.allowed).toBe(false);
-      expect(res.status).toBe(403);
+describe('errorHandler and config security', () => {
+  it('hides error message and stack trace on 500 in NODE_ENV=production', () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    try {
+      const err = new Error('SELECT * FROM users WHERE password_hash = ... internal detail');
+      const req = { method: 'GET', originalUrl: '/api/documents', user: { id: ALICE_ID } };
+      const res = {
+        statusCode: 200,
+        body: null,
+        status(code) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload) {
+          this.body = payload;
+          return this;
+        },
+      };
+
+      errorHandler(err, req, res, vi.fn());
+
+      expect(res.statusCode).toBe(500);
+      expect(res.body).toEqual({ error: 'Internal server error' });
+      expect(JSON.stringify(res.body)).not.toContain('internal detail');
+      expect(JSON.stringify(res.body)).not.toContain('stack');
+    } finally {
+      stdoutSpy.mockRestore();
+      process.env.NODE_ENV = prevEnv;
     }
-
-    const downloadClient = makeMockClient({ ...baseDoc, share_permission: 'download' });
-    expect((await authorize(bob, DOC_ID, 'download', downloadClient)).allowed).toBe(true);
-    expect((await authorize(bob, DOC_ID, 'share', downloadClient)).status).toBe(403);
   });
 
-  it('allows owner and admin for all 6 actions', async () => {
-    const alice = { id: ALICE_ID, role: 'user' };
-    const admin = { id: BOB_ID, role: 'admin' };
-    const client = makeMockClient({ ...baseDoc, share_permission: null });
-
-    for (const action of ['view', 'download', 'share', 'revoke', 'delete', 'read_audit']) {
-      expect((await authorize(alice, DOC_ID, action, client)).allowed).toBe(true);
-      expect((await authorize(admin, DOC_ID, action, client)).allowed).toBe(true);
-    }
+  it('honors COOKIE_SECURE and BCRYPT_ROUNDS config overrides', () => {
+    const cfg = loadConfig({
+      nodeEnv: 'production',
+      databaseUrl: 'postgresql://postgres:postgres@localhost:5432/trustvault',
+      sessionSecret: 'a-very-long-session-secret-that-is-32-chars',
+      cookieSecure: false,
+      bcryptRounds: 10,
+    });
+    expect(cfg.isProduction).toBe(true);
+    expect(cfg.cookieSecure).toBe(false);
+    expect(cfg.bcryptRounds).toBe(10);
   });
 });

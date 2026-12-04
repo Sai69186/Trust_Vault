@@ -1,6 +1,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { withTransaction } from '../db.js';
+import { writeAudit } from '../services/audit.js';
 import {
   countRecentLoginFailures,
   createUser,
@@ -57,7 +58,10 @@ export function createAuthRouter({ pool, config, requireAuth }) {
     const input = signupSchema.parse(req.body ?? {});
 
     const user = await withTransaction(async (client) => {
-      return createUser(client, input);
+      return createUser(client, {
+        ...input,
+        bcryptRounds: config.bcryptRounds,
+      });
     }, pool);
 
     return res.status(201).json({
@@ -87,7 +91,15 @@ export function createAuthRouter({ pool, config, requireAuth }) {
           ip: clientIp,
           succeeded: false,
         });
-        // TODO (Day 4): write 'login_failed' audit_log entry inside this transaction
+        await writeAudit(client, {
+          req,
+          actor: null,
+          action: 'login_failed',
+          details: {
+            username_attempted: input.username,
+            reason: 'rate_limited',
+          },
+        });
         return {
           status: 429,
           body: { error: 'Too many login attempts. Please try again later.' },
@@ -103,7 +115,14 @@ export function createAuthRouter({ pool, config, requireAuth }) {
           ip: clientIp,
           succeeded: false,
         });
-        // TODO (Day 4): write 'login_failed' audit_log entry inside this transaction
+        await writeAudit(client, {
+          req,
+          actor: found ? { id: found.id, username: found.username } : null,
+          action: 'login_failed',
+          details: {
+            username_attempted: input.username,
+          },
+        });
         return {
           status: 401,
           body: { error: 'Invalid username or password' },
@@ -115,7 +134,11 @@ export function createAuthRouter({ pool, config, requireAuth }) {
         ip: clientIp,
         succeeded: true,
       });
-      // TODO (Day 4): write 'login' audit_log entry inside this transaction
+      await writeAudit(client, {
+        req,
+        actor: { id: found.id, username: found.username },
+        action: 'login',
+      });
 
       return {
         status: 200,
@@ -141,19 +164,31 @@ export function createAuthRouter({ pool, config, requireAuth }) {
   });
 
   router.post('/logout', requireAuth, async (req, res) => {
-    // TODO (Day 4): write 'logout' audit_log entry inside withTransaction
+    await withTransaction(async (client) => {
+      await writeAudit(client, {
+        req,
+        actor: req.user,
+        action: 'logout',
+      });
+    }, pool);
 
     await destroySession(req);
     res.clearCookie('tv.sid', {
       httpOnly: true,
       sameSite: 'strict',
-      secure: config.nodeEnv === 'production',
+      secure: config.cookieSecure,
     });
     return res.json({ ok: true });
   });
 
   router.get('/me', requireAuth, (req, res) => {
     return res.json({ user: req.user });
+  });
+
+  // Public session probe used by the SPA on initial load so logged-out page views
+  // do not trigger browser 401 console errors while /api/auth/me remains strictly 401.
+  router.get('/session', (req, res) => {
+    return res.json({ user: req.user ?? null });
   });
 
   return router;

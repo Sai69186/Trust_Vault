@@ -5,18 +5,14 @@ export const BCRYPT_COST = 12;
 
 // Precomputed dummy bcrypt hash (cost 12) used when a username does not exist,
 // keeping login response timing consistent to mitigate user enumeration.
-const DUMMY_PASSWORD_HASH =
-  '$2b$12$C6UzMDM.H6dfI/f/IKcEeO9z0q5Y1f7v2nT6H3J4K5L6M7N8O9P0a';
+const DUMMY_PASSWORD_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKcEeO9z0q5Y1f7v2nT6H3J4K5L6M7N8O9P0a';
 
 export function normalizeEmail(email) {
   return String(email).trim().toLowerCase();
 }
 
 export async function findUserById(client, userId) {
-  const result = await client.query(
-    'SELECT id, username, role FROM users WHERE id = $1',
-    [userId]
-  );
+  const result = await client.query('SELECT id, username, role FROM users WHERE id = $1', [userId]);
   return result.rows[0] ?? null;
 }
 
@@ -35,9 +31,12 @@ export async function findUserByUsername(client, username) {
  * Security Rule 8: The INSERT never includes `role` (PostgreSQL DEFAULT 'user' applies),
  * so signup can never create an admin even if `role` is supplied in the request body.
  */
-export async function createUser(client, { username, email, password }) {
+export async function createUser(
+  client,
+  { username, email, password, bcryptRounds = BCRYPT_COST }
+) {
   const normalizedEmail = normalizeEmail(email);
-  const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
+  const passwordHash = await bcrypt.hash(password, bcryptRounds);
 
   try {
     const result = await client.query(

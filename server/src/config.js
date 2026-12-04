@@ -21,9 +21,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.string().trim().min(1, 'DATABASE_URL is required'),
-  SESSION_SECRET: z
-    .string()
-    .min(32, 'SESSION_SECRET must be at least 32 characters long'),
+  SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters long'),
   MAX_UPLOAD_MB: z.coerce.number().positive().max(100).default(10),
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
   COOKIE_SECURE: z
@@ -76,4 +74,3 @@ export function loadConfig(overrides = {}) {
     bcryptRounds: env.BCRYPT_ROUNDS ?? (env.NODE_ENV === 'test' ? 4 : 12),
   };
 }
-

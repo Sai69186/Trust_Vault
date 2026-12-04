@@ -1,6 +1,7 @@
 // CSRF token is cached only in module memory (never localStorage or sessionStorage).
 // Authentication itself uses only the server-set httpOnly session cookie (`tv.sid`).
 let cachedCsrfToken = null;
+let onUnauthorizedHandler = null;
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -12,6 +13,10 @@ export class ApiError extends Error {
 
 export function clearCsrfToken() {
   cachedCsrfToken = null;
+}
+
+export function setUnauthorizedHandler(handler) {
+  onUnauthorizedHandler = handler;
 }
 
 async function getCsrfToken(forceRefresh = false) {
@@ -89,6 +94,15 @@ export async function apiFetch(path, options = {}) {
   }
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      path !== '/api/auth/login' &&
+      path !== '/api/auth/me' &&
+      path !== '/api/auth/session'
+    ) {
+      cachedCsrfToken = null;
+      onUnauthorizedHandler?.();
+    }
     throw new ApiError(res.status, await parseErrorResponse(res));
   }
 
@@ -127,6 +141,15 @@ export async function apiUpload(path, formData, options = {}) {
   }
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      path !== '/api/auth/login' &&
+      path !== '/api/auth/me' &&
+      path !== '/api/auth/session'
+    ) {
+      cachedCsrfToken = null;
+      onUnauthorizedHandler?.();
+    }
     throw new ApiError(res.status, await parseErrorResponse(res));
   }
 

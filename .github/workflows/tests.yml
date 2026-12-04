@@ -1,0 +1,69 @@
+name: Tests and Security Checks
+
+on:
+  push:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trustvault_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install server dependencies
+        run: npm --prefix server ci
+
+      - name: Install client dependencies
+        run: npm --prefix client ci
+
+      - name: Run ESLint and Prettier checks
+        run: npm run lint
+
+      - name: Audit production dependencies (server & client)
+        run: |
+          npm --prefix server audit --omit=dev
+          npm --prefix client audit --omit=dev
+
+      - name: Run server migrations against test DB
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trustvault_test
+        run: npm --prefix server run migrate
+
+      - name: Run server tests
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trustvault_test
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trustvault_test
+          SESSION_SECRET: ci-test-session-secret-that-is-at-least-32-chars
+        run: npm --prefix server test
+
+      - name: Run client tests
+        run: npm --prefix client test
+
+      - name: Build client
+        run: npm --prefix client run build

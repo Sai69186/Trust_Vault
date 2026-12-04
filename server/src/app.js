@@ -8,10 +8,16 @@ import helmet from 'helmet';
 import { loadConfig } from './config.js';
 import { getPool } from './db.js';
 import { createLoadUser, requireAuth } from './middleware/requireAuth.js';
-import { createLoadDocument } from './middleware/loadDocument.js';
-import { csrfSynchronisedProtection, enforceJsonContentType, generateToken } from './middleware/csrf.js';
+import {
+  csrfSynchronisedProtection,
+  enforceJsonContentType,
+  generateToken,
+} from './middleware/csrf.js';
 import { errorHandler, notFoundApiHandler } from './middleware/errors.js';
+import { createRequestLogger } from './logger.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createDocumentsRouter } from './routes/documents.js';
+import { createAuditRouter } from './routes/audit.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PgSession = connectPgSimple(session);
@@ -26,6 +32,10 @@ export function createApp(options = {}) {
 
   // Trust reverse proxy hops (Render / Nginx) so req.ip and secure cookies work accurately.
   app.set('trust proxy', config.trustProxy);
+
+  // Safe structured stdout request logging (Render reads stdout); omit verbose per-request
+  // output during automated Vitest runs unless explicitly requested.
+  app.use(createRequestLogger({ enabled: options.enableLogging ?? config.nodeEnv !== 'test' }));
 
   // Strict CSP tailored for a Vite-built React app (no inline scripts).
   app.use(
@@ -66,14 +76,26 @@ export function createApp(options = {}) {
       cookie: {
         httpOnly: true,
         sameSite: 'strict',
-        secure: config.nodeEnv === 'production',
+        secure: config.cookieSecure,
         maxAge: 1000 * 60 * 60 * 8, // 8 hours
       },
     })
   );
 
+  // Attach the app's pool so middleware (e.g. loadDocument) uses the same pool in prod and tests.
+  app.use((req, _res, next) => {
+    req.db = pool;
+    next();
+  });
+
   // Populate req.user fresh from PostgreSQL on every request whenever session.userId exists.
   app.use(createLoadUser(pool));
+
+  // Prevent browser/proxy caching of API metadata, share lists, audit trails, and auth state.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, private');
+    next();
+  });
 
   // Enforce JSON Content-Type (except multipart upload) and X-CSRF-Token on every
   // mutating request under /api.
@@ -90,10 +112,9 @@ export function createApp(options = {}) {
     res.json({ status: 'ok' });
   });
 
-  // Expose createLoadDocument dependency reference for Day 2+ document routes.
-  void createLoadDocument;
-
   app.use('/api/auth', createAuthRouter({ pool, config, requireAuth }));
+  app.use('/api/documents', createDocumentsRouter({ pool, config, requireAuth }));
+  app.use('/api', createAuditRouter({ pool, requireAuth }));
 
   // Any unmatched /api route returns JSON 404 rather than falling through to SPA HTML.
   app.use('/api', notFoundApiHandler);

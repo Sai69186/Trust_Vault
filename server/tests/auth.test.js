@@ -85,15 +85,12 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
     const agent = request.agent(app);
     const csrfToken = await getCsrfToken(agent);
 
-    const res = await agent
-      .post('/api/auth/signup')
-      .set('X-CSRF-Token', csrfToken)
-      .send({
-        username: 'alice_01',
-        email: 'Alice@example.com',
-        password: 'StrongPassword123!',
-        role: 'admin',
-      });
+    const res = await agent.post('/api/auth/signup').set('X-CSRF-Token', csrfToken).send({
+      username: 'alice_01',
+      email: 'Alice@example.com',
+      password: 'StrongPassword123!',
+      role: 'admin',
+    });
 
     expect(res.status).toBe(201);
     expect(res.body.user).toMatchObject({
@@ -108,23 +105,17 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
     const agent = request.agent(app);
     const csrf1 = await getCsrfToken(agent);
 
-    await agent
-      .post('/api/auth/signup')
-      .set('X-CSRF-Token', csrf1)
-      .send({
-        username: 'bob_sec',
-        email: 'bob@example.com',
-        password: 'CorrectPassword123!',
-      });
+    await agent.post('/api/auth/signup').set('X-CSRF-Token', csrf1).send({
+      username: 'bob_sec',
+      email: 'bob@example.com',
+      password: 'CorrectPassword123!',
+    });
 
     const csrf2 = await getCsrfToken(agent);
-    const wrongPass = await agent
-      .post('/api/auth/login')
-      .set('X-CSRF-Token', csrf2)
-      .send({
-        username: 'bob_sec',
-        password: 'WrongPassword123!',
-      });
+    const wrongPass = await agent.post('/api/auth/login').set('X-CSRF-Token', csrf2).send({
+      username: 'bob_sec',
+      password: 'WrongPassword123!',
+    });
 
     expect(wrongPass.status).toBe(401);
     expect(wrongPass.body).toEqual({ error: 'Invalid username or password' });
@@ -134,35 +125,26 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
     const agent = request.agent(app);
     const csrf1 = await getCsrfToken(agent);
 
-    await agent
-      .post('/api/auth/signup')
-      .set('X-CSRF-Token', csrf1)
-      .send({
-        username: 'charlie_1',
-        email: 'charlie@example.com',
-        password: 'RightPassword123!',
-      });
+    await agent.post('/api/auth/signup').set('X-CSRF-Token', csrf1).send({
+      username: 'charlie_1',
+      email: 'charlie@example.com',
+      password: 'RightPassword123!',
+    });
 
     for (let i = 0; i < 5; i += 1) {
       const csrf = await getCsrfToken(agent);
-      const attempt = await agent
-        .post('/api/auth/login')
-        .set('X-CSRF-Token', csrf)
-        .send({
-          username: 'charlie_1',
-          password: 'BadPassword999!',
-        });
+      const attempt = await agent.post('/api/auth/login').set('X-CSRF-Token', csrf).send({
+        username: 'charlie_1',
+        password: 'BadPassword999!',
+      });
       expect(attempt.status).toBe(401);
     }
 
     const csrf6 = await getCsrfToken(agent);
-    const sixthAttempt = await agent
-      .post('/api/auth/login')
-      .set('X-CSRF-Token', csrf6)
-      .send({
-        username: 'charlie_1',
-        password: 'RightPassword123!',
-      });
+    const sixthAttempt = await agent.post('/api/auth/login').set('X-CSRF-Token', csrf6).send({
+      username: 'charlie_1',
+      password: 'RightPassword123!',
+    });
 
     expect(sixthAttempt.status).toBe(429);
   });
@@ -170,13 +152,11 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
   it('POST without CSRF token returns 403 and non-JSON Content-Type returns 415', async () => {
     const agent = request.agent(app);
 
-    const noCsrf = await agent
-      .post('/api/auth/signup')
-      .send({
-        username: 'dana_123',
-        email: 'dana@example.com',
-        password: 'StrongPassword123!',
-      });
+    const noCsrf = await agent.post('/api/auth/signup').send({
+      username: 'dana_123',
+      email: 'dana@example.com',
+      password: 'StrongPassword123!',
+    });
     expect(noCsrf.status).toBe(403);
 
     const csrf = await getCsrfToken(agent);
@@ -192,23 +172,17 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
     const agent = request.agent(app);
     const csrf1 = await getCsrfToken(agent);
 
-    await agent
-      .post('/api/auth/signup')
-      .set('X-CSRF-Token', csrf1)
-      .send({
-        username: 'erin_dev',
-        email: 'erin@example.com',
-        password: 'StrongPassword123!',
-      });
+    await agent.post('/api/auth/signup').set('X-CSRF-Token', csrf1).send({
+      username: 'erin_dev',
+      email: 'erin@example.com',
+      password: 'StrongPassword123!',
+    });
 
     const csrf2 = await getCsrfToken(agent);
-    const loginRes = await agent
-      .post('/api/auth/login')
-      .set('X-CSRF-Token', csrf2)
-      .send({
-        username: 'erin_dev',
-        password: 'StrongPassword123!',
-      });
+    const loginRes = await agent.post('/api/auth/login').set('X-CSRF-Token', csrf2).send({
+      username: 'erin_dev',
+      password: 'StrongPassword123!',
+    });
     expect(loginRes.status).toBe(200);
 
     const meBeforeLogout = await agent.get('/api/auth/me');
@@ -219,13 +193,15 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
     });
 
     const csrf3 = await getCsrfToken(agent);
-    const logoutRes = await agent
-      .post('/api/auth/logout')
-      .set('X-CSRF-Token', csrf3);
+    const logoutRes = await agent.post('/api/auth/logout').set('X-CSRF-Token', csrf3);
     expect(logoutRes.status).toBe(200);
 
     const meAfterLogout = await agent.get('/api/auth/me');
     expect(meAfterLogout.status).toBe(401);
+
+    const sessionAfterLogout = await agent.get('/api/auth/session');
+    expect(sessionAfterLogout.status).toBe(200);
+    expect(sessionAfterLogout.body).toEqual({ user: null });
   });
 
   it('session cookie value (tv.sid) changes after login (session fixation protection)', async () => {
@@ -236,23 +212,17 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
     const preAuthCookie = extractCookieValue(csrfRes1.headers['set-cookie'], 'tv.sid');
     expect(preAuthCookie).toBeTruthy();
 
-    await agent
-      .post('/api/auth/signup')
-      .set('X-CSRF-Token', csrfRes1.body.csrfToken)
-      .send({
-        username: 'frank_sec',
-        email: 'frank@example.com',
-        password: 'StrongPassword123!',
-      });
+    await agent.post('/api/auth/signup').set('X-CSRF-Token', csrfRes1.body.csrfToken).send({
+      username: 'frank_sec',
+      email: 'frank@example.com',
+      password: 'StrongPassword123!',
+    });
 
     const csrf2 = await getCsrfToken(agent);
-    const loginRes = await agent
-      .post('/api/auth/login')
-      .set('X-CSRF-Token', csrf2)
-      .send({
-        username: 'frank_sec',
-        password: 'StrongPassword123!',
-      });
+    const loginRes = await agent.post('/api/auth/login').set('X-CSRF-Token', csrf2).send({
+      username: 'frank_sec',
+      password: 'StrongPassword123!',
+    });
     expect(loginRes.status).toBe(200);
 
     const postLoginCookie = extractCookieValue(loginRes.headers['set-cookie'], 'tv.sid');

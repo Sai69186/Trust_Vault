@@ -1,5 +1,7 @@
 import multer from 'multer';
 import { ZodError } from 'zod';
+import { writeLog } from '../logger.js';
+import { ForbiddenError, NotFoundError } from '../services/permissions.js';
 
 /**
  * Returns JSON 404 for unknown /api routes so API misses never return SPA HTML.
@@ -13,6 +15,14 @@ export function notFoundApiHandler(req, res) {
  * Never leaks stack traces, SQL errors, or internal state to clients in production.
  */
 export function errorHandler(err, req, res, _next) {
+  if (err instanceof NotFoundError) {
+    return res.status(404).json({ error: 'Not found' });
+  }
+
+  if (err instanceof ForbiddenError) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+
   // Invalid or missing CSRF token from csrf-sync
   if (err && (err.code === 'EBADCSRFTOKEN' || err.statusCode === 403)) {
     return res.status(403).json({ error: err.message || 'Invalid or missing CSRF token' });
@@ -40,12 +50,14 @@ export function errorHandler(err, req, res, _next) {
     return res.status(status).json({ error: err.message || 'Request failed' });
   }
 
-  // Log unexpected server errors internally; never return stack traces in production.
-  if (process.env.NODE_ENV !== 'production') {
-    console.error('Unhandled server error:', err);
-  } else {
-    console.error('Unhandled server error:', err?.message || 'Unknown error');
-  }
+  // Log unexpected server errors to stdout without leaking request bodies, headers, or credentials.
+  writeLog('error', 'unhandled_server_error', {
+    method: req.method,
+    path: String(req.originalUrl || req.path || '/').split('?')[0],
+    user_id: req.user?.id ?? null,
+    message: err?.message || 'Unknown error',
+    ...(process.env.NODE_ENV === 'development' && err?.stack ? { stack: err.stack } : {}),
+  });
 
   return res.status(500).json({ error: 'Internal server error' });
 }

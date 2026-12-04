@@ -2,28 +2,38 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
 
-// Strict allowlist of safe document MIME types verified by magic bytes (file-type).
-// HTML, SVG, JS, and executable binaries are deliberately excluded to prevent stored XSS/malware.
-const ALLOWED_BINARY_MIMES = new Set([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
+// Strict allowlist mapping expected file extensions to verified magic-byte MIME types.
+// Both extension AND real fileTypeFromBuffer() MIME must match; client-supplied
+// req.file.mimetype is never trusted.
+const EXTENSION_TO_MIME = new Map([
+  ['.pdf', 'application/pdf'],
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ['.txt', 'text/plain'],
 ]);
 
 /**
- * Strips path segments, quotes, and control characters from filenames so
- * Content-Disposition headers cannot be exploited for header injection or path traversal.
+ * Sanitises an uploaded filename for safe metadata storage and Content-Disposition headers.
+ * - Uses win32.basename so both '/' and '\' path traversals are stripped on any OS.
+ * - Strips ASCII control characters (0x00-0x1F, 0x7F) and quotes (' ").
+ * - Caps length at 200 characters. Never used as a filesystem path.
  */
 export function sanitizeFilename(rawName) {
-  const base = path.basename(String(rawName || 'document'));
-  const cleaned = base.replace(/[^\w.\- ]+/g, '_').trim();
+  const base = path.win32.basename(String(rawName || 'document'));
+  const cleaned = base
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f"']/g, '')
+    .trim()
+    .slice(0, 200);
   return cleaned || 'document';
 }
 
 /**
- * Inspects uploaded file bytes using magic-byte detection (ignoring spoofable
- * client Content-Type headers) and validates against the allowed MIME types.
+ * Validates an uploaded file buffer against both its extension and magic-byte signature.
+ * For .txt (no magic bytes), accepts only valid UTF-8 with zero NUL bytes.
+ * Always returns OUR detected MIME type, ignoring spoofable req.file.mimetype.
  */
 export async function detectAndValidateFile(file) {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length === 0) {
@@ -32,231 +42,289 @@ export async function detectAndValidateFile(file) {
     throw err;
   }
 
-  const safeFilename = sanitizeFilename(file.originalname);
-  const detected = await fileTypeFromBuffer(file.buffer);
+  const originalFilename = sanitizeFilename(file.originalname);
+  const ext = path.extname(originalFilename).toLowerCase();
+  const expectedMime = EXTENSION_TO_MIME.get(ext);
 
-  if (detected) {
-    if (!ALLOWED_BINARY_MIMES.has(detected.mime)) {
-      const err = new Error(
-        `Unsupported file type (${detected.mime}). Allowed: PDF, PNG, JPEG, WEBP, or plain TXT.`
-      );
+  if (!expectedMime) {
+    const err = new Error(
+      'Unsupported file extension. Allowed: .pdf, .png, .jpg, .jpeg, .txt, .docx.'
+    );
+    err.status = 400;
+    throw err;
+  }
+
+  let detected;
+  try {
+    detected = await fileTypeFromBuffer(file.buffer);
+  } catch {
+    // Truncated/corrupt headers can throw EndOfStreamError inside file-type; treat as invalid 400.
+    const err = new Error('Invalid or corrupted file header');
+    err.status = 400;
+    throw err;
+  }
+
+  if (ext === '.txt') {
+    // Reject binary files disguised with a .txt extension.
+    if (detected) {
+      const err = new Error(`File content (${detected.mime}) does not match .txt extension`);
       err.status = 400;
       throw err;
     }
-    return { mimeType: detected.mime, originalFilename: safeFilename };
-  }
-
-  // Plain text files have no magic-byte signature; allow .txt only if valid UTF-8 without NUL bytes.
-  const ext = path.extname(safeFilename).toLowerCase();
-  if (ext === '.txt' && !file.buffer.includes(0)) {
+    if (file.buffer.includes(0)) {
+      const err = new Error('Text files must not contain NUL bytes');
+      err.status = 400;
+      throw err;
+    }
     try {
       new TextDecoder('utf-8', { fatal: true }).decode(file.buffer);
-      return { mimeType: 'text/plain', originalFilename: safeFilename };
+      return { mimeType: 'text/plain', originalFilename };
     } catch {
-      // Invalid UTF-8 falls through to rejection below.
+      const err = new Error('Text file must be valid UTF-8');
+      err.status = 400;
+      throw err;
     }
   }
 
-  const err = new Error(
-    'Unrecognized or disallowed file content. Allowed: PDF, PNG, JPEG, WEBP, or UTF-8 TXT.'
-  );
-  err.status = 400;
-  throw err;
-}
-
-/**
- * Lists documents the user is permitted to see (owned, shared, or all if admin).
- * Security Rule 12: Never returns file bytes or other users' share lists here.
- */
-export async function listDocumentsForUser(client, user) {
-  if (user.role === 'admin') {
-    const result = await client.query(
-      `SELECT
-         d.id,
-         d.owner_id,
-         d.title,
-         d.original_filename,
-         d.mime_type,
-         d.size_bytes,
-         d.sha256_hex,
-         d.created_at,
-         d.updated_at,
-         u.email AS owner_email,
-         u.name AS owner_name,
-         CASE WHEN d.owner_id = $1 THEN 'owner' ELSE 'admin' END AS permission
-       FROM documents d
-       JOIN users u ON u.id = d.owner_id
-       ORDER BY d.created_at DESC`,
-      [user.id]
+  // Binary formats (.pdf, .png, .jpg/.jpeg, .docx): require an exact magic-byte match.
+  if (!detected || detected.mime !== expectedMime) {
+    const err = new Error(
+      `File content (${detected ? detected.mime : 'unknown'}) does not match ${ext} extension`
     );
-    return result.rows;
+    err.status = 400;
+    throw err;
   }
 
-  const result = await client.query(
-    `SELECT
-       d.id,
-       d.owner_id,
-       d.title,
-       d.original_filename,
-       d.mime_type,
-       d.size_bytes,
-       d.sha256_hex,
-       d.created_at,
-       d.updated_at,
-       u.email AS owner_email,
-       u.name AS owner_name,
-       CASE WHEN d.owner_id = $1 THEN 'owner' ELSE ds.permission END AS permission
-     FROM documents d
-     JOIN users u ON u.id = d.owner_id
-     LEFT JOIN document_shares ds
-       ON ds.document_id = d.id AND ds.user_id = $1
-     WHERE d.owner_id = $1 OR ds.user_id = $1
-     ORDER BY d.created_at DESC`,
-    [user.id]
-  );
-  return result.rows;
+  return { mimeType: detected.mime, originalFilename };
 }
 
 /**
- * Inserts a validated document and its raw bytes (bytea) into PostgreSQL.
+ * Stores document metadata in `documents` and raw bytes in `document_contents`
+ * inside the caller's PostgreSQL transaction. Never creates shares (private by default).
  */
-export async function createDocument(client, { ownerId, title, file }) {
-  const { mimeType, originalFilename } = await detectAndValidateFile(file);
-  const sha256Hex = crypto.createHash('sha256').update(file.buffer).digest('hex');
+export async function createDocument(
+  client,
+  { ownerId, title, originalFilename, mimeType, buffer }
+) {
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
 
-  const result = await client.query(
+  const docResult = await client.query(
     `INSERT INTO documents (
        owner_id,
        title,
        original_filename,
        mime_type,
        size_bytes,
-       sha256_hex,
-       content
+       sha256
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING id, owner_id, title, original_filename, mime_type, size_bytes, sha256_hex, created_at, updated_at`,
-    [
-      ownerId,
-      title.trim(),
-      originalFilename,
-      mimeType,
-      file.buffer.length,
-      sha256Hex,
-      file.buffer,
-    ]
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id, owner_id, title, original_filename, mime_type, size_bytes, sha256, created_at`,
+    [ownerId, title, originalFilename, mimeType, buffer.length, sha256]
   );
 
-  return result.rows[0];
+  const doc = docResult.rows[0];
+
+  await client.query(
+    `INSERT INTO document_contents (document_id, data)
+     VALUES ($1, $2)`,
+    [doc.id, buffer]
+  );
+
+  return doc;
 }
 
 /**
- * Fetches file bytes (bytea) for download.
- * Security Rule 5: Must only be called after authorize(user, documentId, 'download', client) passes.
+ * Loads the document owner's username for metadata display.
  */
-export async function getDocumentContent(client, documentId) {
-  const result = await client.query(
-    `SELECT id, original_filename, mime_type, size_bytes, sha256_hex, content
-     FROM documents
-     WHERE id = $1`,
-    [documentId]
-  );
-  return result.rows[0] ?? null;
+export async function getOwnerUsername(client, ownerId) {
+  const result = await client.query('SELECT username FROM users WHERE id = $1', [ownerId]);
+  return result.rows[0]?.username ?? null;
 }
 
 /**
- * Lists recipients of a document.
- * Security Rule 12: Only exposed to the document owner or an admin.
+ * Lists active (non-revoked) shares for a document.
+ * Security Rule 12: Must only be called when caller has 'owner' permission.
  */
-export async function listDocumentShares(client, documentId) {
+export async function listActiveDocumentShares(client, documentId) {
   const result = await client.query(
-    `SELECT
-       ds.id,
-       ds.user_id,
-       u.email,
-       u.name,
-       ds.permission,
-       ds.created_at
-     FROM document_shares ds
-     JOIN users u ON u.id = ds.user_id
-     WHERE ds.document_id = $1
-     ORDER BY ds.created_at DESC`,
+    `SELECT s.id, s.user_id, u.username, u.email, s.permission, s.created_at
+     FROM shares s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.document_id = $1 AND s.revoked_at IS NULL
+     ORDER BY s.created_at DESC`,
     [documentId]
   );
   return result.rows;
 }
 
 /**
- * Grants or updates a share permission ('view' or 'download') for a target user by email.
+ * Fetches raw file bytes from `document_contents`.
+ * Security Rule 5: Must only be called after authorize() passes in loadDocument().
  */
-export async function shareDocument(
-  client,
-  { document, targetEmail, permission, grantedBy }
-) {
-  const normalized = String(targetEmail).trim().toLowerCase();
-  const userResult = await client.query(
-    'SELECT id, email, name FROM users WHERE email = $1',
-    [normalized]
-  );
-
-  if (userResult.rows.length === 0) {
-    const err = new Error('Target user not found');
-    err.status = 404;
-    throw err;
-  }
-
-  const targetUser = userResult.rows[0];
-  if (targetUser.id === document.owner_id) {
-    const err = new Error('Cannot share a document with its owner');
-    err.status = 400;
-    throw err;
-  }
-
-  const shareResult = await client.query(
-    `INSERT INTO document_shares (document_id, user_id, permission, granted_by)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (document_id, user_id) DO UPDATE
-       SET permission = EXCLUDED.permission,
-           granted_by = EXCLUDED.granted_by,
-           created_at = NOW()
-     RETURNING id, document_id, user_id, permission, created_at`,
-    [document.id, targetUser.id, permission, grantedBy]
-  );
-
-  return {
-    ...shareResult.rows[0],
-    email: targetUser.email,
-    name: targetUser.name,
-  };
+export async function getDocumentBytes(client, documentId) {
+  const result = await client.query('SELECT data FROM document_contents WHERE document_id = $1', [
+    documentId,
+  ]);
+  return result.rows[0]?.data ?? null;
 }
 
 /**
- * Revokes a user's share on a document.
+ * Lists non-deleted documents owned by `ownerId` with active share counts.
+ * Filtered strictly in SQL (`owner_id = $1 AND deleted_at IS NULL`); never loads file bytes.
  */
-export async function revokeDocumentShare(client, { documentId, targetUserId }) {
+export async function listMyDocuments(client, ownerId) {
   const result = await client.query(
-    `DELETE FROM document_shares
-     WHERE document_id = $1 AND user_id = $2
-     RETURNING id, user_id, permission`,
+    `SELECT
+       d.id,
+       d.title,
+       d.original_filename,
+       d.mime_type,
+       d.size_bytes,
+       d.created_at,
+       (
+         SELECT COUNT(*)::int
+         FROM shares s
+         WHERE s.document_id = d.id AND s.revoked_at IS NULL
+       ) AS share_count
+     FROM documents d
+     WHERE d.owner_id = $1 AND d.deleted_at IS NULL
+     ORDER BY d.created_at DESC`,
+    [ownerId]
+  );
+  return result.rows;
+}
+
+/**
+ * Finds a user by exact username or case-insensitive email.
+ */
+export async function findUserByUsernameOrEmail(client, usernameOrEmail) {
+  const value = String(usernameOrEmail).trim();
+  const result = await client.query(
+    `SELECT id, username
+     FROM users
+     WHERE username = $1 OR LOWER(email) = LOWER($1)
+     LIMIT 1`,
+    [value]
+  );
+  return result.rows[0] ?? null;
+}
+
+/**
+ * Grants or updates an active share for (documentId, targetUserId) inside a transaction.
+ * Locks any existing active share FOR UPDATE so concurrent re-shares stay race-free.
+ */
+export async function upsertDocumentShare(
+  client,
+  { documentId, targetUserId, permission, grantedBy }
+) {
+  const existingResult = await client.query(
+    `SELECT id, permission
+     FROM shares
+     WHERE document_id = $1 AND user_id = $2 AND revoked_at IS NULL
+     FOR UPDATE`,
     [documentId, targetUserId]
   );
 
-  if (result.rows.length === 0) {
-    const err = new Error('Share not found');
-    err.status = 404;
+  try {
+    if (existingResult.rows.length > 0) {
+      const existing = existingResult.rows[0];
+      const updatedResult = await client.query(
+        `UPDATE shares
+         SET permission = $1, granted_by = $2
+         WHERE id = $3
+         RETURNING id, permission, created_at`,
+        [permission, grantedBy, existing.id]
+      );
+      return {
+        share: updatedResult.rows[0],
+        previousPermission: existing.permission,
+        updated: true,
+      };
+    }
+
+    const insertedResult = await client.query(
+      `INSERT INTO shares (document_id, user_id, permission, granted_by)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, permission, created_at`,
+      [documentId, targetUserId, permission, grantedBy]
+    );
+    return {
+      share: insertedResult.rows[0],
+      previousPermission: null,
+      updated: false,
+    };
+  } catch (err) {
+    if (err.code === '23505') {
+      const conflictError = new Error('Active share already exists for this user');
+      conflictError.status = 409;
+      throw conflictError;
+    }
     throw err;
   }
-
-  return result.rows[0];
 }
 
 /**
- * Permanently deletes a document (cascades document_shares, leaves audit_log intact).
+ * Soft-revokes an active share scoped strictly to `documentId` (`req.document.id`).
+ * Never deletes the row so revocation history remains intact for audit forensics.
  */
-export async function deleteDocument(client, documentId) {
+export async function revokeDocumentShare(client, { shareId, documentId }) {
   const result = await client.query(
-    'DELETE FROM documents WHERE id = $1 RETURNING id, title',
-    [documentId]
+    `UPDATE shares
+     SET revoked_at = NOW()
+     WHERE id = $1 AND document_id = $2 AND revoked_at IS NULL
+     RETURNING id, user_id, permission`,
+    [shareId, documentId]
   );
   return result.rows[0] ?? null;
+}
+
+/**
+ * Soft-deletes a document and revokes all of its active shares inside the transaction.
+ * Keeps `document_contents` bytes and historical `shares`/`audit_log` rows intact.
+ */
+export async function softDeleteDocument(client, documentId) {
+  const docResult = await client.query(
+    `UPDATE documents
+     SET deleted_at = NOW()
+     WHERE id = $1 AND deleted_at IS NULL
+     RETURNING id, title`,
+    [documentId]
+  );
+
+  if (docResult.rows.length === 0) {
+    return null;
+  }
+
+  await client.query(
+    `UPDATE shares
+     SET revoked_at = NOW()
+     WHERE document_id = $1 AND revoked_at IS NULL`,
+    [documentId]
+  );
+
+  return docResult.rows[0];
+}
+
+/**
+ * Lists non-deleted documents actively shared with `userId`.
+ * Filtered strictly in SQL (`s.user_id = $1 AND s.revoked_at IS NULL AND d.deleted_at IS NULL`).
+ */
+export async function listSharedDocuments(client, userId) {
+  const result = await client.query(
+    `SELECT
+       d.id,
+       d.title,
+       u.username AS owner_username,
+       s.permission AS my_permission,
+       d.created_at
+     FROM documents d
+     JOIN shares s ON s.document_id = d.id
+     JOIN users u ON u.id = d.owner_id
+     WHERE s.user_id = $1
+       AND s.revoked_at IS NULL
+       AND d.deleted_at IS NULL
+     ORDER BY s.created_at DESC`,
+    [userId]
+  );
+  return result.rows;
 }

@@ -9,11 +9,7 @@ import { csrfSync } from 'csrf-sync';
  *   include the session-bound token from GET /api/csrf-token in `X-CSRF-Token`.
  * - Cross-origin attackers cannot read /api/csrf-token or forge custom headers.
  */
-export const {
-  csrfSynchronisedProtection,
-  generateToken,
-  revokeToken,
-} = csrfSync({
+export const { csrfSynchronisedProtection, generateToken, revokeToken } = csrfSync({
   getTokenFromRequest: (req) => req.headers['x-csrf-token'],
   errorConfig: {
     statusCode: 403,
@@ -44,13 +40,19 @@ export function enforceJsonContentType(req, res, next) {
   }
 
   const contentType = req.headers['content-type'];
+  const normalizedMediaType =
+    typeof contentType === 'string' ? contentType.split(';')[0].trim().toLowerCase() : '';
   const hasBody =
     Number(req.headers['content-length'] || 0) > 0 || Boolean(req.headers['transfer-encoding']);
 
-  // Allow empty-body POST/DELETE calls (e.g. POST /api/auth/logout with no body) when no
-  // Content-Type is sent, while rejecting any non-JSON Content-Type or non-JSON payload.
-  if (!contentType && !hasBody) {
-    return next();
+  // Express's req.is() returns null when there is no request body, so for empty-body
+  // POST/DELETE calls (e.g. logout or DELETE endpoints with Content-Type: application/json),
+  // allow omitted or application/json headers while still rejecting non-JSON media types.
+  if (!hasBody) {
+    if (!contentType || normalizedMediaType === 'application/json') {
+      return next();
+    }
+    return res.status(415).json({ error: 'Content-Type must be application/json' });
   }
 
   if (!req.is('application/json')) {

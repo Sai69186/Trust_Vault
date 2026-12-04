@@ -1,22 +1,22 @@
 import { loadConfig } from '../src/config.js';
 import { createPool } from '../src/db.js';
-import { verifyAuditChain } from '../src/services/audit.js';
+import { verifyChain } from '../src/services/audit.js';
 
 async function main() {
   const config = loadConfig();
   const pool = createPool(config);
 
   try {
-    const result = await verifyAuditChain(pool);
-    if (!result.valid) {
+    const result = await verifyChain(pool);
+    if (!result.ok) {
       console.error(
-        `FAIL: Audit log hash chain broken at row id=${result.brokenAtId} (checked ${result.totalRows} rows)`
+        `FAIL: audit_log hash chain broken at id=${result.firstBadId} (checked ${result.checked} rows)`
       );
       process.exitCode = 1;
       return;
     }
 
-    console.log(`OK: Audit log hash chain verified across ${result.totalRows} rows.`);
+    console.log(`OK: audit_log hash chain verified (${result.checked} rows checked).`);
   } finally {
     await pool.end();
   }

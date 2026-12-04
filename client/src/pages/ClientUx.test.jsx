@@ -1,0 +1,270 @@
+/**
+ * NOTE: These tests verify client-side UX only (error rendering, conditional
+ * visibility of controls, and 404 fallback views). Actual security guarantees
+ * (authentication, authorization, RBAC, immediate revocation, CSRF, and audit
+ * logging) are enforced and proven by the server test suite.
+ */
+
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthContext.jsx';
+import { DocumentDetails } from './DocumentDetails.jsx';
+import { Login } from './Login.jsx';
+import { MyDocuments } from './MyDocuments.jsx';
+import { SharedWithMe } from './SharedWithMe.jsx';
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('Login UX', () => {
+  it('displays the error message returned by the server on failed login', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: null }, 200);
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
+      }
+      if (url === '/api/auth/login' && init.method === 'POST') {
+        return jsonResponse({ error: 'Invalid username or password' }, 401);
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/login']}>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/documents" element={<div>Documents Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const usernameInput = await screen.findByLabelText('Username');
+    const passwordInput = screen.getByLabelText('Password');
+
+    fireEvent.change(usernameInput, { target: { value: 'alice' } });
+    fireEvent.change(passwordInput, { target: { value: 'WrongPassword123!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('Invalid username or password')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/login',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+});
+
+describe('DocumentDetails UX', () => {
+  const docId = '33333333-3333-4333-8333-333333333333';
+
+  function renderDocumentDetails() {
+    return render(
+      <MemoryRouter initialEntries={[`/documents/${docId}`]}>
+        <Routes>
+          <Route path="/documents/:id" element={<DocumentDetails />} />
+          <Route path="/login" element={<div>Login Page</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+  }
+
+  it("hides Download, Share, Revoke, and Delete controls when my_permission is 'view'", async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        id: docId,
+        title: 'View Only Doc',
+        mime_type: 'text/plain',
+        size_bytes: 512,
+        created_at: '2026-01-01T00:00:00.000Z',
+        owner_username: 'alice',
+        my_permission: 'view',
+      })
+    );
+
+    renderDocumentDetails();
+
+    expect(await screen.findByRole('heading', { name: 'View Only Doc' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View' })).toBeInTheDocument();
+
+    expect(screen.queryByRole('link', { name: 'Download' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete document' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Share Document' })).not.toBeInTheDocument();
+  });
+
+  it("shows Download but still hides Share, Revoke, and Delete when my_permission is 'download'", async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        id: docId,
+        title: 'Downloadable Doc',
+        mime_type: 'application/pdf',
+        size_bytes: 2048,
+        created_at: '2026-01-01T00:00:00.000Z',
+        owner_username: 'alice',
+        my_permission: 'download',
+      })
+    );
+
+    renderDocumentDetails();
+
+    expect(await screen.findByRole('heading', { name: 'Downloadable Doc' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download' })).toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete document' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Share Document' })).not.toBeInTheDocument();
+  });
+
+  it("shows Download, Share, Revoke, and Delete controls when my_permission is 'owner'", async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        id: docId,
+        title: 'Owner Doc',
+        mime_type: 'text/plain',
+        size_bytes: 1024,
+        created_at: '2026-01-01T00:00:00.000Z',
+        owner_username: 'alice',
+        my_permission: 'owner',
+        shares: [
+          {
+            id: '44444444-4444-4444-8444-444444444444',
+            username: 'bob',
+            email: 'bob@example.com',
+            permission: 'view',
+            created_at: '2026-01-02T00:00:00.000Z',
+          },
+        ],
+      })
+    );
+
+    renderDocumentDetails();
+
+    expect(await screen.findByRole('heading', { name: 'Owner Doc' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Share' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete document' })).toBeInTheDocument();
+  });
+
+  it('renders the not-found page when the API returns 404', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ error: 'Not found' }, 404));
+
+    renderDocumentDetails();
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Document not found' })).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText('This document does not exist or you do not have access to it.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to My documents' })).toHaveAttribute(
+      'href',
+      '/documents'
+    );
+  });
+
+  it('requires confirmation dialog before deleting a document', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === `/api/documents/${docId}` && (!init.method || init.method === 'GET')) {
+        return jsonResponse({
+          id: docId,
+          title: 'Owner Doc',
+          mime_type: 'text/plain',
+          size_bytes: 1024,
+          created_at: '2026-01-01T00:00:00.000Z',
+          owner_username: 'alice',
+          my_permission: 'owner',
+          shares: [],
+        });
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf' }, 200);
+      }
+      if (url === `/api/documents/${docId}` && init.method === 'DELETE') {
+        return jsonResponse({ ok: true }, 200);
+      }
+      return jsonResponse({ error: 'Unexpected' }, 500);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/documents/${docId}`]}>
+        <Routes>
+          <Route path="/documents/:id" element={<DocumentDetails />} />
+          <Route path="/documents" element={<div>My Documents List</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const deleteBtn = await screen.findByRole('button', { name: 'Delete document' });
+    fireEvent.click(deleteBtn);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Delete document?')).toBeInTheDocument();
+
+    // Cancelling closes dialog without calling DELETE
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      `/api/documents/${docId}`,
+      expect.objectContaining({ method: 'DELETE' })
+    );
+
+    // Re-open and confirm DELETE
+    fireEvent.click(screen.getByRole('button', { name: 'Delete document' }));
+    const confirmDialog = screen.getByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('My Documents List')).toBeInTheDocument();
+  });
+});
+
+describe('Lists UX (empty states & permission badges)', () => {
+  it('shows "Nothing shared with you yet" when SharedWithMe has no entries', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ documents: [] }));
+
+    render(
+      <MemoryRouter>
+        <SharedWithMe />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Nothing shared with you yet')).toBeInTheDocument();
+  });
+
+  it('shows an owner badge and human-readable file size in MyDocuments', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        documents: [
+          {
+            id: '55555555-5555-4555-8555-555555555555',
+            title: 'Audit Memo',
+            size_bytes: 2048,
+            created_at: '2026-01-01T00:00:00.000Z',
+            share_count: 1,
+          },
+        ],
+      })
+    );
+
+    render(
+      <MemoryRouter>
+        <MyDocuments />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Audit Memo')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('owner')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('2.0 KB')).toBeInTheDocument();
+  });
+});

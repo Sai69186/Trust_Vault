@@ -1,12 +1,13 @@
 import { loadConfig } from './config.js';
 import { createPool } from './db.js';
 import { createApp } from './app.js';
+import { writeLog } from './logger.js';
 
 let config;
 try {
   config = loadConfig();
 } catch (err) {
-  console.error(err.message);
+  writeLog('error', 'config_error', { message: err.message });
   process.exit(1);
 }
 
@@ -14,11 +15,11 @@ const pool = createPool(config);
 const app = createApp({ pool, config });
 
 const server = app.listen(config.port, () => {
-  console.log(`TrustVault server listening on port ${config.port} (${config.nodeEnv})`);
+  writeLog('info', 'server_started', { port: config.port, env: config.nodeEnv });
 });
 
 async function shutdown(signal) {
-  console.log(`Received ${signal}, shutting down gracefully...`);
+  writeLog('info', 'server_stopping', { signal });
   server.close(async () => {
     await pool.end();
     process.exit(0);

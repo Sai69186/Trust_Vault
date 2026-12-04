@@ -1,247 +1,322 @@
 import express from 'express';
 import multer from 'multer';
+import { create as createContentDisposition } from 'content-disposition';
 import { z } from 'zod';
 import { withTransaction } from '../db.js';
-import { writeAuditLog } from '../services/audit.js';
+import { loadDocument } from '../middleware/loadDocument.js';
+import { writeAudit } from '../services/audit.js';
+import { authorize } from '../services/permissions.js';
 import {
   createDocument,
-  deleteDocument,
-  getDocumentContent,
-  listDocumentShares,
-  listDocumentsForUser,
+  detectAndValidateFile,
+  findUserByUsernameOrEmail,
+  getDocumentBytes,
+  getOwnerUsername,
+  listActiveDocumentShares,
+  listMyDocuments,
+  listSharedDocuments,
   revokeDocumentShare,
-  shareDocument,
+  softDeleteDocument,
+  upsertDocumentShare,
 } from '../services/documents.js';
-import { csrfSynchronisedProtection } from '../middleware/csrf.js';
 
-const uploadBodySchema = z.object({
-  title: z.string().trim().min(1, 'Document title is required').max(150),
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const titleSchema = z
+  .string()
+  .trim()
+  .min(1, 'Title must be between 1 and 200 characters')
+  .max(200, 'Title must be between 1 and 200 characters');
+
+const shareBodySchema = z.object({
+  usernameOrEmail: z
+    .string()
+    .trim()
+    .min(1, 'usernameOrEmail is required')
+    .max(254, 'usernameOrEmail must be at most 254 characters'),
+  permission: z.enum(['view', 'download'], {
+    errorMap: () => ({ message: "permission must be 'view' or 'download'" }),
+  }),
 });
 
-const shareBodySchema = z
-  .object({
-    email: z.string().trim().email('Valid recipient email is required').max(255),
-    permission: z.enum(['view', 'download'], {
-      errorMap: () => ({ message: "Permission must be 'view' or 'download'" }),
-    }),
-  })
-  .strict();
+/**
+ * Sends raw document bytes with strict security headers.
+ * - `Cache-Control: no-store, private`: ensures browsers and proxies never cache
+ *   sensitive files so a user whose share is revoked cannot read a cached copy.
+ * - `Content-Security-Policy: sandbox; default-src 'none'`: isolates inline file
+ *   previews opened in a browser tab so files can never execute scripts in our origin.
+ * - `X-Content-Type-Options: nosniff`: blocks MIME-sniffing XSS.
+ */
+function sendDocumentBytes(res, doc, buffer, dispositionType) {
+  const contentType = doc.mime_type === 'text/plain' ? 'text/plain; charset=utf-8' : doc.mime_type;
 
-const uuidParamSchema = z.string().uuid('Invalid user ID');
+  res.setHeader('Content-Type', contentType);
+  res.setHeader(
+    'Content-Disposition',
+    createContentDisposition(doc.original_filename, { type: dispositionType })
+  );
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
 
-export function createDocumentsRouter({ pool, config, requireAuth, loadDocument }) {
+  return res.status(200).send(buffer);
+}
+
+export function createDocumentsRouter({ pool, config, requireAuth }) {
   const router = express.Router();
 
-  // Store uploaded bytes only in memory (Buffer) so files never touch disk/temp folders.
+  // Store uploaded bytes strictly in RAM (Buffer) so files never touch disk or static folders.
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
       fileSize: config.maxFileSizeBytes,
       files: 1,
+      fields: 5,
     },
   });
 
-  // Every route below requires an authenticated session.
+  // Require an authenticated session on all document endpoints.
   router.use(requireAuth);
 
-  // List documents accessible to the authenticated user (metadata only, no file bytes).
-  router.get('/', async (req, res) => {
-    const documents = await listDocumentsForUser(pool, req.user);
-    res.json({ documents });
-  });
-
-  // Upload a new document and store its bytes in PostgreSQL bytea + audit row atomically.
-  router.post(
-    '/',
-    csrfSynchronisedProtection,
-    upload.single('file'),
-    async (req, res) => {
-      const { title } = uploadBodySchema.parse(req.body);
-      if (!req.file) {
-        return res.status(400).json({ error: 'A file upload is required' });
-      }
-
-      const document = await withTransaction(async (client) => {
-        const created = await createDocument(client, {
-          ownerId: req.user.id,
-          title,
-          file: req.file,
-        });
-
-        await writeAuditLog(client, {
-          actorId: req.user.id,
-          actorEmail: req.user.email,
-          action: 'document_uploaded',
-          documentId: created.id,
-          documentTitle: created.title,
-          details: {
-            mimeType: created.mime_type,
-            sizeBytes: created.size_bytes,
-            sha256Hex: created.sha256_hex,
-          },
-          ipAddress: req.ip,
-        });
-
-        return created;
-      }, pool);
-
-      return res.status(201).json({ document });
+  // POST /api/documents — authenticated upload (CSRF enforced at /api mount in app.js).
+  router.post('/', upload.single('file'), async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ error: 'A file upload is required' });
     }
-  );
 
-  // View document metadata (authorize(..., 'view')).
-  // Security Rule 12: Share list is only included when caller is owner or admin.
-  router.get(
-    '/:id',
-    loadDocument('view', async (req, res, client) => {
-      await writeAuditLog(client, {
-        actorId: req.user.id,
-        actorEmail: req.user.email,
-        action: 'document_viewed',
-        documentId: req.document.id,
-        documentTitle: req.document.title,
-        ipAddress: req.ip,
+    // Validate extension + magic bytes (ignoring spoofable req.file.mimetype).
+    const { mimeType, originalFilename } = await detectAndValidateFile(req.file);
+
+    // Default title to sanitized originalFilename when omitted/blank; ignore any posted owner/owner_id.
+    const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const title = titleSchema.parse(rawTitle || originalFilename);
+
+    const document = await withTransaction(async (client) => {
+      const created = await createDocument(client, {
+        ownerId: req.user.id,
+        title,
+        originalFilename,
+        mimeType,
+        buffer: req.file.buffer,
       });
 
-      const doc = {
-        id: req.document.id,
-        owner_id: req.document.owner_id,
-        owner_email: req.document.owner_email,
-        owner_name: req.document.owner_name,
-        title: req.document.title,
-        original_filename: req.document.original_filename,
-        mime_type: req.document.mime_type,
-        size_bytes: req.document.size_bytes,
-        sha256_hex: req.document.sha256_hex,
-        created_at: req.document.created_at,
-        updated_at: req.document.updated_at,
-      };
+      await writeAudit(client, {
+        req,
+        actor: req.user,
+        action: 'upload',
+        documentId: created.id,
+        details: {
+          title: created.title,
+          mime_type: created.mime_type,
+          size_bytes: created.size_bytes,
+        },
+      });
+
+      return created;
+    }, pool);
+
+    // Return metadata only — never file bytes.
+    return res.status(201).json({ document });
+  });
+
+  // GET /api/documents/mine — registered BEFORE /:id so 'mine' is never matched as :id.
+  router.get('/mine', async (req, res) => {
+    const documents = await listMyDocuments(pool, req.user.id);
+    return res.json({ documents });
+  });
+
+  // GET /api/documents/shared — registered BEFORE /:id so 'shared' is never matched as :id.
+  router.get('/shared', async (req, res) => {
+    const documents = await listSharedDocuments(pool, req.user.id);
+    return res.json({ documents });
+  });
+
+  // GET /api/documents/:id — document details; active shares only visible to owner/admin.
+  router.get('/:id', loadDocument('view'), async (req, res) => {
+    const details = await withTransaction(async (client) => {
+      const { doc, permission } = await authorize(req.user, req.document.id, 'view', client);
+      const ownerUsername = await getOwnerUsername(client, doc.owner_id);
 
       const payload = {
-        document: doc,
-        permission: req.documentPermission,
+        id: doc.id,
+        title: doc.title,
+        size_bytes: doc.size_bytes,
+        mime_type: doc.mime_type,
+        created_at: doc.created_at,
+        owner_username: ownerUsername,
+        my_permission: permission,
       };
 
-      if (req.isDocumentOwnerOrAdmin) {
-        payload.shares = await listDocumentShares(client, req.document.id);
+      // Security Rule 12: Never include the share list for non-owners.
+      if (permission === 'owner') {
+        payload.shares = await listActiveDocumentShares(client, doc.id);
       }
 
-      return { status: 200, json: payload };
-    })
-  );
+      await writeAudit(client, {
+        req,
+        actor: req.user,
+        action: 'view',
+        documentId: doc.id,
+        details: { scope: 'details' },
+      });
 
-  // Download raw document bytes (authorize(..., 'download')).
-  // Security Rule 5: Bytes are only fetched and sent after authorize() passes.
-  router.get(
-    '/:id/download',
-    loadDocument('download', async (req, res, client) => {
-      const contentRow = await getDocumentContent(client, req.document.id);
-      if (!contentRow) {
-        const err = new Error('Not found');
+      return payload;
+    }, pool);
+
+    return res.json(details);
+  });
+
+  // GET /api/documents/:id/view — re-verifies authorization, writes 'view' audit row, and reads bytes
+  // inside withTransaction, commits first, and only sends bytes if the audit write succeeded.
+  router.get('/:id/view', loadDocument('view'), async (req, res) => {
+    const bytes = await withTransaction(async (client) => {
+      const { doc } = await authorize(req.user, req.document.id, 'view', client);
+      await writeAudit(client, {
+        req,
+        actor: req.user,
+        action: 'view',
+        documentId: doc.id,
+        details: { scope: 'content' },
+      });
+
+      return getDocumentBytes(client, doc.id);
+    }, pool);
+
+    if (!bytes) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    return sendDocumentBytes(res, req.document, bytes, 'inline');
+  });
+
+  // GET /api/documents/:id/download — re-verifies authorization, writes 'download' audit row, and reads
+  // bytes inside withTransaction, commits first, and only sends bytes if the audit write succeeded.
+  router.get('/:id/download', loadDocument('download'), async (req, res) => {
+    const bytes = await withTransaction(async (client) => {
+      const { doc } = await authorize(req.user, req.document.id, 'download', client);
+      await writeAudit(client, {
+        req,
+        actor: req.user,
+        action: 'download',
+        documentId: doc.id,
+      });
+
+      return getDocumentBytes(client, doc.id);
+    }, pool);
+
+    if (!bytes) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    return sendDocumentBytes(res, req.document, bytes, 'attachment');
+  });
+
+  // POST /api/documents/:id/shares — owner/admin only (loadDocument('share') runs first).
+  router.post('/:id/shares', loadDocument('share'), async (req, res) => {
+    const input = shareBodySchema.parse(req.body ?? {});
+
+    const result = await withTransaction(async (client) => {
+      const { doc } = await authorize(req.user, req.document.id, 'share', client);
+      const targetUser = await findUserByUsernameOrEmail(client, input.usernameOrEmail);
+      if (!targetUser) {
+        const err = new Error('No such user');
         err.status = 404;
         throw err;
       }
 
-      await writeAuditLog(client, {
-        actorId: req.user.id,
-        actorEmail: req.user.email,
-        action: 'document_downloaded',
-        documentId: req.document.id,
-        documentTitle: req.document.title,
-        ipAddress: req.ip,
-      });
+      if (targetUser.id === doc.owner_id) {
+        const err = new Error('Cannot share a document with its owner');
+        err.status = 400;
+        throw err;
+      }
 
-      return {
-        download: {
-          buffer: contentRow.content,
-          mimeType: contentRow.mime_type,
-          filename: contentRow.original_filename,
-          sha256Hex: contentRow.sha256_hex,
-        },
-      };
-    })
-  );
-
-  // Share a document with another user (authorize(..., 'share') — owner or admin only).
-  router.post(
-    '/:id/shares',
-    csrfSynchronisedProtection,
-    loadDocument('share', async (req, res, client) => {
-      const { email, permission } = shareBodySchema.parse(req.body);
-
-      const share = await shareDocument(client, {
-        document: req.document,
-        targetEmail: email,
-        permission,
+      const { share, previousPermission, updated } = await upsertDocumentShare(client, {
+        documentId: doc.id,
+        targetUserId: targetUser.id,
+        permission: input.permission,
         grantedBy: req.user.id,
       });
 
-      await writeAuditLog(client, {
-        actorId: req.user.id,
-        actorEmail: req.user.email,
-        action: 'document_shared',
-        documentId: req.document.id,
-        documentTitle: req.document.title,
+      await writeAudit(client, {
+        req,
+        actor: req.user,
+        action: 'share',
+        documentId: doc.id,
+        targetUserId: targetUser.id,
         details: {
-          targetUserId: share.user_id,
-          targetEmail: share.email,
-          permission,
+          permission: share.permission,
+          previous_permission: previousPermission,
         },
-        ipAddress: req.ip,
       });
 
-      return { status: 201, json: { share } };
-    })
-  );
+      return {
+        status: updated ? 200 : 201,
+        share: {
+          id: share.id,
+          username: targetUser.username,
+          permission: share.permission,
+          created_at: share.created_at,
+        },
+      };
+    }, pool);
 
-  // Revoke a user's share on a document (authorize(..., 'revoke') — owner or admin only).
-  router.delete(
-    '/:id/shares/:userId',
-    csrfSynchronisedProtection,
-    loadDocument('revoke', async (req, res, client) => {
-      const targetUserId = uuidParamSchema.parse(req.params.userId);
+    return res.status(result.status).json(result.share);
+  });
 
-      const revoked = await revokeDocumentShare(client, {
-        documentId: req.document.id,
-        targetUserId,
+  // DELETE /api/documents/:id/shares/:shareId — owner/admin soft-revoke (loadDocument('revoke') first).
+  router.delete('/:id/shares/:shareId', loadDocument('revoke'), async (req, res) => {
+    const { shareId } = req.params;
+    if (typeof shareId !== 'string' || !UUID_REGEX.test(shareId)) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    const revoked = await withTransaction(async (client) => {
+      const { doc } = await authorize(req.user, req.document.id, 'revoke', client);
+      const row = await revokeDocumentShare(client, {
+        shareId,
+        documentId: doc.id,
       });
 
-      await writeAuditLog(client, {
-        actorId: req.user.id,
-        actorEmail: req.user.email,
-        action: 'document_revoked',
-        documentId: req.document.id,
-        documentTitle: req.document.title,
+      if (!row) {
+        return null;
+      }
+
+      await writeAudit(client, {
+        req,
+        actor: req.user,
+        action: 'revoke',
+        documentId: doc.id,
+        targetUserId: row.user_id,
         details: {
-          targetUserId,
-          previousPermission: revoked.permission,
+          previous_permission: row.permission,
         },
-        ipAddress: req.ip,
       });
 
-      return { status: 200, json: { ok: true } };
-    })
-  );
+      return row;
+    }, pool);
 
-  // Delete a document (authorize(..., 'delete') — owner or admin only).
-  router.delete(
-    '/:id',
-    csrfSynchronisedProtection,
-    loadDocument('delete', async (req, res, client) => {
-      await deleteDocument(client, req.document.id);
+    if (!revoked) {
+      return res.status(404).json({ error: 'Not found' });
+    }
 
-      await writeAuditLog(client, {
-        actorId: req.user.id,
-        actorEmail: req.user.email,
-        action: 'document_deleted',
-        documentId: req.document.id,
-        documentTitle: req.document.title,
-        ipAddress: req.ip,
+    return res.json({ ok: true });
+  });
+
+  // DELETE /api/documents/:id — owner/admin soft-delete (CSRF + loadDocument('delete') first).
+  router.delete('/:id', loadDocument('delete'), async (req, res) => {
+    await withTransaction(async (client) => {
+      const { doc } = await authorize(req.user, req.document.id, 'delete', client);
+      await softDeleteDocument(client, doc.id);
+      await writeAudit(client, {
+        req,
+        actor: req.user,
+        action: 'delete',
+        documentId: doc.id,
       });
+    }, pool);
 
-      return { status: 200, json: { ok: true } };
-    })
-  );
+    return res.json({ ok: true });
+  });
 
   return router;
 }

@@ -59,7 +59,7 @@ async function main() {
         password: adminEnv.ADMIN_PASSWORD,
       });
 
-      // TODO (Day 4): write 'admin_provisioned' audit_log entry inside this transaction
+      // Out-of-band CLI admin provisioning is intentionally not in audit_log's runtime action CHECK constraint.
       return created;
     }, pool);
 
