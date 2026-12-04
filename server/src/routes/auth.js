@@ -1,0 +1,160 @@
+import express from 'express';
+import { z } from 'zod';
+import { withTransaction } from '../db.js';
+import {
+  countRecentLoginFailures,
+  createUser,
+  findUserByUsername,
+  recordLoginAttempt,
+  verifyPassword,
+} from '../services/users.js';
+
+// Note: Intentionally NOT .strict() — extra fields like `role` sent by a client
+// are stripped by Zod and ignored; createUser never inserts a `role` column.
+const signupSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3, 'Username must be between 3 and 30 characters')
+    .max(30, 'Username must be between 3 and 30 characters')
+    .regex(/^[a-zA-Z0-9_]+$/, 'Username may only contain letters, numbers, and underscores'),
+  email: z.string().trim().email('Valid email is required').max(255),
+  // Cap password at 72 characters because bcrypt silently ignores bytes beyond 72.
+  password: z
+    .string()
+    .min(10, 'Password must be at least 10 characters')
+    .max(72, 'Password must be at most 72 characters'),
+});
+
+const loginSchema = z.object({
+  username: z.string().trim().min(1, 'Username is required').max(30),
+  password: z.string().min(1, 'Password is required').max(72),
+});
+
+function regenerateSession(req) {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate((err) => (err ? reject(err) : resolve()));
+  });
+}
+
+function saveSession(req) {
+  return new Promise((resolve, reject) => {
+    req.session.save((err) => (err ? reject(err) : resolve()));
+  });
+}
+
+function destroySession(req) {
+  return new Promise((resolve, reject) => {
+    req.session.destroy((err) => (err ? reject(err) : resolve()));
+  });
+}
+
+export function createAuthRouter({ pool, config, requireAuth }) {
+  const router = express.Router();
+
+  // Public registration: always creates role='user' via DB default.
+  router.post('/signup', async (req, res) => {
+    const input = signupSchema.parse(req.body ?? {});
+
+    const user = await withTransaction(async (client) => {
+      return createUser(client, input);
+    }, pool);
+
+    return res.status(201).json({
+      user: {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+      },
+    });
+  });
+
+  // Login with DB-backed rate limiting (5 failures per username or IP in 15 minutes)
+  // and session regeneration to prevent session fixation.
+  router.post('/login', async (req, res) => {
+    const input = loginSchema.parse(req.body ?? {});
+    const clientIp = req.ip || null;
+
+    const outcome = await withTransaction(async (client) => {
+      const recentFailures = await countRecentLoginFailures(client, {
+        username: input.username,
+        ip: clientIp,
+      });
+
+      if (recentFailures >= 5) {
+        await recordLoginAttempt(client, {
+          username: input.username,
+          ip: clientIp,
+          succeeded: false,
+        });
+        // TODO (Day 4): write 'login_failed' audit_log entry inside this transaction
+        return {
+          status: 429,
+          body: { error: 'Too many login attempts. Please try again later.' },
+        };
+      }
+
+      const found = await findUserByUsername(client, input.username);
+      const valid = await verifyPassword(input.password, found?.password_hash ?? null);
+
+      if (!found || !valid) {
+        await recordLoginAttempt(client, {
+          username: input.username,
+          ip: clientIp,
+          succeeded: false,
+        });
+        // TODO (Day 4): write 'login_failed' audit_log entry inside this transaction
+        return {
+          status: 401,
+          body: { error: 'Invalid username or password' },
+        };
+      }
+
+      await recordLoginAttempt(client, {
+        username: found.username,
+        ip: clientIp,
+        succeeded: true,
+      });
+      // TODO (Day 4): write 'login' audit_log entry inside this transaction
+
+      return {
+        status: 200,
+        user: {
+          id: found.id,
+          username: found.username,
+          role: found.role,
+        },
+      };
+    }, pool);
+
+    if (outcome.status !== 200) {
+      return res.status(outcome.status).json(outcome.body);
+    }
+
+    // Regenerate session ID on login to prevent session fixation attacks,
+    // and store ONLY userId (never role or permissions) in the session.
+    await regenerateSession(req);
+    req.session.userId = outcome.user.id;
+    await saveSession(req);
+
+    return res.json({ user: outcome.user });
+  });
+
+  router.post('/logout', requireAuth, async (req, res) => {
+    // TODO (Day 4): write 'logout' audit_log entry inside withTransaction
+
+    await destroySession(req);
+    res.clearCookie('tv.sid', {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: config.nodeEnv === 'production',
+    });
+    return res.json({ ok: true });
+  });
+
+  router.get('/me', requireAuth, (req, res) => {
+    return res.json({ user: req.user });
+  });
+
+  return router;
+}
