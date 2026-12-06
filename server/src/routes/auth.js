@@ -1,7 +1,9 @@
 import express from 'express';
 import { z } from 'zod';
 import { withTransaction } from '../db.js';
+import { resolveSessionCookieOptions } from '../middleware/cors.js';
 import { writeAudit } from '../services/audit.js';
+import { signAuthToken } from '../services/token.js';
 import {
   countRecentLoginFailures,
   createUser,
@@ -45,6 +47,9 @@ function saveSession(req) {
 }
 
 function destroySession(req) {
+  if (!req.session) {
+    return Promise.resolve();
+  }
   return new Promise((resolve, reject) => {
     req.session.destroy((err) => (err ? reject(err) : resolve()));
   });
@@ -160,7 +165,12 @@ export function createAuthRouter({ pool, config, requireAuth }) {
     req.session.userId = outcome.user.id;
     await saveSession(req);
 
-    return res.json({ user: outcome.user });
+    const token = signAuthToken(
+      { userId: outcome.user.id, sessionId: req.sessionID },
+      config.sessionSecret
+    );
+
+    return res.json({ user: outcome.user, token });
   });
 
   router.post('/logout', requireAuth, async (req, res) => {
@@ -172,12 +182,12 @@ export function createAuthRouter({ pool, config, requireAuth }) {
       });
     }, pool);
 
+    const targetSessionId = req.authSessionId;
     await destroySession(req);
-    res.clearCookie('tv.sid', {
-      httpOnly: true,
-      sameSite: 'strict',
-      secure: config.cookieSecure,
-    });
+    if (targetSessionId && targetSessionId !== req.sessionID) {
+      await pool.query('DELETE FROM session WHERE sid = $1', [targetSessionId]);
+    }
+    res.clearCookie('tv.sid', resolveSessionCookieOptions(req, config));
     return res.json({ ok: true });
   });
 

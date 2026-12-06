@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { apiFetch } from '../api.js';
+import { apiFetch, apiUrl } from '../api.js';
 import { AuditCheckIcon, DownloadIcon, EyeIcon, ShieldLockIcon } from '../components/Icons.jsx';
 import {
   ConfirmDialog,
@@ -251,7 +251,7 @@ export function DocumentDetails() {
             the server enforces authorize() + strict sandbox CSP + Cache-Control: no-store. */}
         <div className="actions-bar">
           <a
-            href={`/api/documents/${encodeURIComponent(doc.id)}/view`}
+            href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
             target="_blank"
             rel="noopener noreferrer"
             className="btn"
@@ -262,7 +262,7 @@ export function DocumentDetails() {
 
           {canDownload && (
             <a
-              href={`/api/documents/${encodeURIComponent(doc.id)}/download`}
+              href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/download`)}
               className="btn btn-secondary"
             >
               <DownloadIcon size={15} />

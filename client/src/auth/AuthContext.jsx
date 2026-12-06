@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { apiFetch, clearCsrfToken, setUnauthorizedHandler } from '../api.js';
+import {
+  apiFetch,
+  clearAuthToken,
+  clearCsrfToken,
+  setAuthToken,
+  setUnauthorizedHandler,
+} from '../api.js';
 import { AuthContext } from './useAuth.js';
 
 /**
@@ -14,6 +20,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       clearCsrfToken();
+      clearAuthToken();
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
@@ -50,8 +57,10 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: { username, password },
     });
-    // Server regenerates the session ID on login, so drop any pre-login CSRF token.
+    // Server regenerates the session ID on login, so drop any pre-login CSRF token
+    // and store the session-bound JWT in memory only.
     clearCsrfToken();
+    setAuthToken(data.token ?? null);
     setUser(data.user);
     return data.user;
   }
@@ -75,6 +84,7 @@ export function AuthProvider({ children }) {
       }
     } finally {
       clearCsrfToken();
+      clearAuthToken();
       setUser(null);
     }
   }

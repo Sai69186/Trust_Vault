@@ -430,7 +430,7 @@ select:focus-visible {
   flex-wrap: wrap;
 }
 
-.row > .form-group {
+.row>.form-group {
   flex: 1;
   min-width: 190px;
   margin-bottom: 0;

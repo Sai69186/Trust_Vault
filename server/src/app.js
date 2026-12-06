@@ -7,6 +7,7 @@ import connectPgSimple from 'connect-pg-simple';
 import helmet from 'helmet';
 import { loadConfig } from './config.js';
 import { getPool } from './db.js';
+import { createCorsMiddleware, resolveSessionCookieOptions } from './middleware/cors.js';
 import { createLoadUser, requireAuth } from './middleware/requireAuth.js';
 import {
   csrfSynchronisedProtection,
@@ -37,6 +38,9 @@ export function createApp(options = {}) {
   // output during automated Vitest runs unless explicitly requested.
   app.use(createRequestLogger({ enabled: options.enableLogging ?? config.nodeEnv !== 'test' }));
 
+  // Explicit allowlisted CORS + preflight support for local dev and deployed frontend origins.
+  app.use(createCorsMiddleware(config));
+
   // Strict CSP tailored for a Vite-built React app (no inline scripts).
   app.use(
     helmet({
@@ -46,13 +50,14 @@ export function createApp(options = {}) {
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],
           imgSrc: ["'self'", 'data:'],
-          connectSrc: ["'self'"],
+          connectSrc: ["'self'", ...config.corsOrigins],
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
           baseUri: ["'self'"],
           frameAncestors: ["'none'"],
         },
       },
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
       frameguard: { action: 'deny' },
       referrerPolicy: { policy: 'no-referrer' },
     })
@@ -61,7 +66,7 @@ export function createApp(options = {}) {
   // Cap JSON payload size; file uploads use multer memoryStorage on /api/documents.
   app.use(express.json({ limit: '100kb' }));
 
-  // Store sessions in PostgreSQL; authenticate strictly via httpOnly, SameSite=Strict cookie.
+  // Store sessions in PostgreSQL; authenticate via httpOnly cookie and/or session-bound Bearer JWT.
   app.use(
     session({
       name: 'tv.sid',
@@ -75,12 +80,26 @@ export function createApp(options = {}) {
       saveUninitialized: false,
       cookie: {
         httpOnly: true,
-        sameSite: 'strict',
+        sameSite: config.cookieSameSite,
         secure: config.cookieSecure,
         maxAge: 1000 * 60 * 60 * 8, // 8 hours
       },
     })
   );
+
+  // Align session cookie Secure/SameSite flags with request protocol and cross-site context.
+  app.use((req, _res, next) => {
+    if (req.session?.cookie) {
+      const cookieOpts = resolveSessionCookieOptions(req, config);
+      if (req.session.cookie.sameSite !== cookieOpts.sameSite) {
+        req.session.cookie.sameSite = cookieOpts.sameSite;
+      }
+      if (req.session.cookie.secure !== cookieOpts.secure) {
+        req.session.cookie.secure = cookieOpts.secure;
+      }
+    }
+    next();
+  });
 
   // Attach the app's pool so middleware (e.g. loadDocument) uses the same pool in prod and tests.
   app.use((req, _res, next) => {
@@ -88,8 +107,8 @@ export function createApp(options = {}) {
     next();
   });
 
-  // Populate req.user fresh from PostgreSQL on every request whenever session.userId exists.
-  app.use(createLoadUser(pool));
+  // Populate req.user fresh from PostgreSQL on every request from cookie session or Bearer JWT.
+  app.use(createLoadUser(pool, config));
 
   // Prevent browser/proxy caching of API metadata, share lists, audit trails, and auth state.
   app.use('/api', (_req, res, next) => {
@@ -97,9 +116,14 @@ export function createApp(options = {}) {
     next();
   });
 
-  // Enforce JSON Content-Type (except multipart upload) and X-CSRF-Token on every
-  // mutating request under /api.
-  app.use('/api', enforceJsonContentType, csrfSynchronisedProtection);
+  // Enforce JSON Content-Type (except multipart upload) on every mutating /api request,
+  // and enforce X-CSRF-Token whenever authentication relies on cookies or anonymous sessions.
+  app.use('/api', enforceJsonContentType, (req, res, next) => {
+    if (req.authMethod === 'bearer') {
+      return next();
+    }
+    return csrfSynchronisedProtection(req, res, next);
+  });
 
   // Issue a session-bound CSRF token (initializes session cookie when needed).
   app.get('/api/csrf-token', (req, res) => {

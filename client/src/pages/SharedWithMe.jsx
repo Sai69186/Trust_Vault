@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { apiFetch } from '../api.js';
+import { apiFetch, apiUrl } from '../api.js';
 import { DownloadIcon, EyeIcon, FileDocIcon } from '../components/Icons.jsx';
 import {
   CopyLinkButton,
@@ -181,7 +181,7 @@ export function SharedWithMe() {
                           Details
                         </Link>
                         <a
-                          href={`/api/documents/${encodeURIComponent(doc.id)}/view`}
+                          href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn btn-sm"
@@ -191,7 +191,7 @@ export function SharedWithMe() {
                         </a>
                         {doc.my_permission === 'download' && (
                           <a
-                            href={`/api/documents/${encodeURIComponent(doc.id)}/download`}
+                            href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/download`)}
                             className="btn btn-secondary btn-sm"
                           >
                             <DownloadIcon size={14} />

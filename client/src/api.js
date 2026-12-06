@@ -1,6 +1,11 @@
-// CSRF token is cached only in module memory (never localStorage or sessionStorage).
-// Authentication itself uses only the server-set httpOnly session cookie (`tv.sid`).
+// CSRF token and optional session-bound Bearer JWT are cached only in module memory
+// (never localStorage or sessionStorage). Primary authentication uses the httpOnly `tv.sid`
+// cookie, with the in-memory session-bound JWT sent as a Bearer fallback for cross-origin setups.
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
 let cachedCsrfToken = null;
+let csrfTokenPromise = null;
+let cachedAuthToken = null;
 let onUnauthorizedHandler = null;
 
 export class ApiError extends Error {
@@ -11,8 +16,24 @@ export class ApiError extends Error {
   }
 }
 
+export function apiUrl(path) {
+  if (!API_BASE_URL) {
+    return path;
+  }
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 export function clearCsrfToken() {
   cachedCsrfToken = null;
+  csrfTokenPromise = null;
+}
+
+export function setAuthToken(token) {
+  cachedAuthToken = typeof token === 'string' && token ? token : null;
+}
+
+export function clearAuthToken() {
+  cachedAuthToken = null;
 }
 
 export function setUnauthorizedHandler(handler) {
@@ -24,18 +45,30 @@ async function getCsrfToken(forceRefresh = false) {
     return cachedCsrfToken;
   }
 
-  const res = await fetch('/api/csrf-token', {
-    method: 'GET',
-    credentials: 'same-origin',
-  });
-
-  if (!res.ok) {
-    throw new ApiError(res.status, 'Failed to fetch CSRF token');
+  if (csrfTokenPromise && !forceRefresh) {
+    return csrfTokenPromise;
   }
 
-  const data = await res.json();
-  cachedCsrfToken = data.csrfToken;
-  return cachedCsrfToken;
+  csrfTokenPromise = (async () => {
+    const res = await fetch(apiUrl('/api/csrf-token'), {
+      method: 'GET',
+      credentials: 'include',
+    });
+
+    if (!res.ok) {
+      throw new ApiError(res.status, 'Failed to fetch CSRF token');
+    }
+
+    const data = await res.json();
+    cachedCsrfToken = data.csrfToken;
+    return cachedCsrfToken;
+  })();
+
+  try {
+    return await csrfTokenPromise;
+  } finally {
+    csrfTokenPromise = null;
+  }
 }
 
 async function parseErrorResponse(res) {
@@ -51,15 +84,18 @@ async function parseErrorResponse(res) {
 
 /**
  * Single JSON fetch wrapper for API calls.
- * - Always sends `credentials: 'same-origin'` so the httpOnly cookie is included.
- * - For non-GET requests, fetches/attaches `X-CSRF-Token` and refreshes once on 403.
+ * - Always sends `credentials: 'include'` so the httpOnly cookie is included same- and cross-origin.
+ * - Attaches in-memory `Authorization: Bearer <token>` when present.
+ * - For non-GET requests without a Bearer token (or alongside cookie auth), attaches `X-CSRF-Token`
+ *   and refreshes once on 403.
  * - Sends and parses JSON; throws ApiError(status, message) on non-2xx responses.
  */
 export async function apiFetch(path, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const isGet = method === 'GET';
+  const targetUrl = apiUrl(path);
 
-  const send = async (forceRefreshCsrf = false) => {
+  const send = async (forceRefreshCsrf = false, forceCsrfHeader = false) => {
     const headers = new Headers(options.headers || {});
     let body = options.body;
 
@@ -70,27 +106,31 @@ export async function apiFetch(path, options = {}) {
       headers.set('Content-Type', 'application/json');
     }
 
-    if (!isGet) {
+    if (cachedAuthToken && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${cachedAuthToken}`);
+    }
+
+    if (!isGet && (!cachedAuthToken || forceCsrfHeader)) {
       const token = await getCsrfToken(forceRefreshCsrf);
       headers.set('X-CSRF-Token', token);
     }
 
-    return fetch(path, {
+    return fetch(targetUrl, {
       ...options,
       method,
       headers,
       body,
-      credentials: 'same-origin',
+      credentials: 'include',
     });
   };
 
-  let res = await send(false);
+  let res = await send(false, false);
 
   // If a non-GET request fails with 403 (e.g. session rotated on login), refresh the
   // CSRF token once and retry.
   if (!isGet && res.status === 403) {
-    cachedCsrfToken = null;
-    res = await send(true);
+    clearCsrfToken();
+    res = await send(true, true);
   }
 
   if (!res.ok) {
@@ -100,7 +140,8 @@ export async function apiFetch(path, options = {}) {
       path !== '/api/auth/me' &&
       path !== '/api/auth/session'
     ) {
-      cachedCsrfToken = null;
+      clearCsrfToken();
+      clearAuthToken();
       onUnauthorizedHandler?.();
     }
     throw new ApiError(res.status, await parseErrorResponse(res));
@@ -116,28 +157,35 @@ export async function apiFetch(path, options = {}) {
 /**
  * Separate helper for multipart/form-data file uploads.
  * Does NOT manually set Content-Type (browser sets boundary), while still sending
- * `credentials: 'same-origin'` and `X-CSRF-Token` (with 403 refresh).
+ * `credentials: 'include'`, optional `Authorization: Bearer <token>`, and `X-CSRF-Token`.
  */
 export async function apiUpload(path, formData, options = {}) {
-  const send = async (forceRefreshCsrf = false) => {
-    const headers = new Headers(options.headers || {});
-    const token = await getCsrfToken(forceRefreshCsrf);
-    headers.set('X-CSRF-Token', token);
+  const targetUrl = apiUrl(path);
 
-    return fetch(path, {
+  const send = async (forceRefreshCsrf = false, forceCsrfHeader = false) => {
+    const headers = new Headers(options.headers || {});
+    if (cachedAuthToken && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${cachedAuthToken}`);
+    }
+    if (!cachedAuthToken || forceCsrfHeader) {
+      const token = await getCsrfToken(forceRefreshCsrf);
+      headers.set('X-CSRF-Token', token);
+    }
+
+    return fetch(targetUrl, {
       ...options,
       method: (options.method || 'POST').toUpperCase(),
       headers,
       body: formData,
-      credentials: 'same-origin',
+      credentials: 'include',
     });
   };
 
-  let res = await send(false);
+  let res = await send(false, false);
 
   if (res.status === 403) {
-    cachedCsrfToken = null;
-    res = await send(true);
+    clearCsrfToken();
+    res = await send(true, true);
   }
 
   if (!res.ok) {
@@ -147,7 +195,8 @@ export async function apiUpload(path, formData, options = {}) {
       path !== '/api/auth/me' &&
       path !== '/api/auth/session'
     ) {
-      cachedCsrfToken = null;
+      clearCsrfToken();
+      clearAuthToken();
       onUnauthorizedHandler?.();
     }
     throw new ApiError(res.status, await parseErrorResponse(res));

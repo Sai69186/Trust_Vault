@@ -1,28 +1,73 @@
 import { findUserById } from '../services/users.js';
+import { verifyAuthToken } from '../services/token.js';
+
+function extractBearerToken(req) {
+  const authHeader = req.headers?.authorization;
+  if (typeof authHeader !== 'string') {
+    return null;
+  }
+  const match = authHeader.match(/^Bearer\s+(\S+)$/i);
+  return match ? match[1] : null;
+}
+
+function isSessionExpired(sess) {
+  const expires = sess?.cookie?.expires;
+  if (!expires) {
+    return false;
+  }
+  const expiresAt = new Date(expires).getTime();
+  return Number.isFinite(expiresAt) && expiresAt <= Date.now();
+}
 
 /**
- * Middleware mounted on all requests: if session.userId exists, loads
- * { id, username, role } fresh from PostgreSQL into req.user.
+ * Middleware mounted on all requests: populates `req.user` fresh from PostgreSQL
+ * from either the `tv.sid` session cookie OR a session-bound `Authorization: Bearer <jwt>` token.
  *
- * Security Rule 2: Never trusts a role stored in the session, a cookie, or client state.
+ * Security Rule 2: Never trusts a role stored in the session, a cookie, JWT, or client state.
  */
-export function createLoadUser(pool) {
+export function createLoadUser(pool, config = null) {
   return async function loadUser(req, res, next) {
     req.user = null;
+    req.authMethod = null;
+    req.authSessionId = null;
 
-    const userId = req.session?.userId;
-    if (!userId) {
+    const bearerToken = extractBearerToken(req);
+    if (bearerToken && config?.sessionSecret) {
+      const decoded = verifyAuthToken(bearerToken, config.sessionSecret);
+      if (decoded) {
+        const sessResult = await pool.query('SELECT sess FROM session WHERE sid = $1', [
+          decoded.sid,
+        ]);
+        const sessRow = sessResult.rows[0]?.sess;
+        const parsedSess = typeof sessRow === 'string' ? JSON.parse(sessRow) : sessRow;
+
+        if (parsedSess && parsedSess.userId === decoded.sub && !isSessionExpired(parsedSess)) {
+          const user = await findUserById(pool, decoded.sub);
+          if (user) {
+            req.user = user;
+            req.authMethod = 'bearer';
+            req.authSessionId = decoded.sid;
+            return next();
+          }
+        }
+      }
+      // If an invalid/revoked Bearer token was explicitly sent, do not silently fall back to cookies.
       return next();
     }
 
-    const user = await findUserById(pool, userId);
-    if (!user) {
-      // Account no longer exists in DB; destroy the stale session.
-      req.session.destroy(() => {});
-      return next();
+    const sessionUserId = req.session?.userId;
+    if (sessionUserId) {
+      const user = await findUserById(pool, sessionUserId);
+      if (!user) {
+        // Account no longer exists in DB; destroy the stale session.
+        req.session.destroy(() => {});
+        return next();
+      }
+      req.user = user;
+      req.authMethod = 'cookie';
+      req.authSessionId = req.sessionID ?? null;
     }
 
-    req.user = user;
     return next();
   };
 }

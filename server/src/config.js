@@ -17,6 +17,25 @@ if (process.env.NODE_ENV !== 'test') {
   }
 }
 
+const LOCAL_DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+];
+
+function parseOriginList(raw) {
+  if (!raw || typeof raw !== 'string') {
+    return [];
+  }
+  return raw
+    .split(',')
+    .map((entry) => entry.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -25,9 +44,17 @@ const envSchema = z.object({
   MAX_UPLOAD_MB: z.coerce.number().positive().max(100).default(10),
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
   COOKIE_SECURE: z
-    .enum(['true', 'false'])
+    .enum(['true', 'false', 'auto'])
     .optional()
-    .transform((v) => (v === undefined ? undefined : v === 'true')),
+    .transform((v) => {
+      if (v === undefined) return undefined;
+      if (v === 'auto') return 'auto';
+      return v === 'true';
+    }),
+  COOKIE_SAMESITE: z.enum(['strict', 'lax', 'none']).optional(),
+  CORS_ORIGINS: z.string().optional(),
+  CLIENT_URL: z.string().optional(),
+  RENDER_EXTERNAL_URL: z.string().optional(),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).optional(),
 });
 
@@ -47,6 +74,10 @@ export function loadConfig(overrides = {}) {
       overrides.cookieSecure !== undefined
         ? String(overrides.cookieSecure)
         : process.env.COOKIE_SECURE,
+    COOKIE_SAMESITE: overrides.cookieSameSite ?? process.env.COOKIE_SAMESITE,
+    CORS_ORIGINS: overrides.corsOrigins ?? process.env.CORS_ORIGINS,
+    CLIENT_URL: overrides.clientUrl ?? process.env.CLIENT_URL,
+    RENDER_EXTERNAL_URL: overrides.renderExternalUrl ?? process.env.RENDER_EXTERNAL_URL,
     BCRYPT_ROUNDS: overrides.bcryptRounds ?? process.env.BCRYPT_ROUNDS,
   };
 
@@ -61,6 +92,15 @@ export function loadConfig(overrides = {}) {
   const env = parsed.data;
   const isProduction = env.NODE_ENV === 'production';
 
+  const corsOrigins = Array.from(
+    new Set([
+      ...LOCAL_DEV_ORIGINS,
+      ...parseOriginList(env.CORS_ORIGINS),
+      ...parseOriginList(env.CLIENT_URL),
+      ...parseOriginList(env.RENDER_EXTERNAL_URL),
+    ])
+  );
+
   return {
     nodeEnv: env.NODE_ENV,
     isProduction,
@@ -70,7 +110,10 @@ export function loadConfig(overrides = {}) {
     maxUploadMb: env.MAX_UPLOAD_MB,
     maxFileSizeBytes: Math.floor(env.MAX_UPLOAD_MB * 1024 * 1024),
     trustProxy: env.TRUST_PROXY,
-    cookieSecure: env.COOKIE_SECURE ?? isProduction,
+    cookieSecure: env.COOKIE_SECURE ?? (env.NODE_ENV === 'test' ? false : 'auto'),
+    cookieSameSite: env.COOKIE_SAMESITE ?? 'lax',
+    cookieSameSiteExplicit: env.COOKIE_SAMESITE !== undefined,
+    corsOrigins,
     bcryptRounds: env.BCRYPT_ROUNDS ?? (env.NODE_ENV === 'test' ? 4 : 12),
   };
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { apiFetch } from '../api.js';
+import { apiFetch, apiUrl } from '../api.js';
 import { AuditCheckIcon, EyeIcon, FileDocIcon } from '../components/Icons.jsx';
 import { UploadButtonContent } from '../components/UploadButton.jsx';
 import {
@@ -188,7 +188,7 @@ export function MyDocuments() {
                           Details
                         </Link>
                         <a
-                          href={`/api/documents/${encodeURIComponent(doc.id)}/view`}
+                          href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn btn-sm"
