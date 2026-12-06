@@ -514,9 +514,14 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   if (testDatabaseUrl) {
-    await pool.query(
-      'TRUNCATE TABLE shares, document_contents, documents, login_attempts, session, users RESTART IDENTITY CASCADE'
-    );
+    await pool.query('ALTER TABLE audit_log DISABLE TRIGGER USER');
+    try {
+      await pool.query(
+        'TRUNCATE TABLE audit_log, shares, document_contents, documents, login_attempts, session, users RESTART IDENTITY CASCADE'
+      );
+    } finally {
+      await pool.query('ALTER TABLE audit_log ENABLE TRIGGER USER');
+    }
   } else {
     pool.reset();
   }
