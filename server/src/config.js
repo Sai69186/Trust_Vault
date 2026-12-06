@@ -27,13 +27,11 @@ const LOCAL_DEV_ORIGINS = [
 ];
 
 function parseOriginList(raw) {
-  if (!raw || typeof raw !== 'string') {
+  if (!raw) {
     return [];
   }
-  return raw
-    .split(',')
-    .map((entry) => entry.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+  const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
+  return items.map((entry) => String(entry).trim().replace(/\/+$/, '')).filter(Boolean);
 }
 
 const envSchema = z.object({
@@ -52,7 +50,7 @@ const envSchema = z.object({
       return v === 'true';
     }),
   COOKIE_SAMESITE: z.enum(['strict', 'lax', 'none']).optional(),
-  CORS_ORIGINS: z.string().optional(),
+  CORS_ORIGINS: z.union([z.string(), z.array(z.string())]).optional(),
   CLIENT_URL: z.string().optional(),
   RENDER_EXTERNAL_URL: z.string().optional(),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).optional(),

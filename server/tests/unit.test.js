@@ -254,4 +254,17 @@ describe('errorHandler and config security', () => {
     expect(cfg.cookieSecure).toBe(false);
     expect(cfg.bcryptRounds).toBe(10);
   });
+
+  it('is idempotent when loadConfig output is passed back into loadConfig', () => {
+    const first = loadConfig({
+      nodeEnv: 'production',
+      databaseUrl: 'postgresql://postgres:postgres@localhost:5432/trustvault',
+      sessionSecret: 'a-very-long-session-secret-that-is-32-chars',
+      corsOrigins: 'https://trustvault-tl4u.onrender.com',
+    });
+    const second = loadConfig(first);
+    expect(second.corsOrigins).toEqual(first.corsOrigins);
+    expect(second.cookieSecure).toBe(first.cookieSecure);
+    expect(second.cookieSameSite).toBe(first.cookieSameSite);
+  });
 });
