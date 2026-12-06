@@ -1,8 +1,13 @@
+/*
+ * From Uiverse.io by vinodjangid07 - https://uiverse.io/vinodjangid07/horrible-warthog-14
+ * MIT License, Copyright (c) vinodjangid07 (Vinod Jangid)
+ */
+
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth.js';
-import { AuditCheckIcon, ShieldLockIcon } from '../components/Icons.jsx';
 import { StatusMessage } from '../components/UiFeedback.jsx';
+import '../styles/authForm.css';
 
 export function Signup() {
   const { user, signup } = useAuth();
@@ -44,87 +49,114 @@ export function Signup() {
   }
 
   return (
-    <div className="auth-container">
-      <section className="card auth-card">
-        <div className="auth-header">
-          <div className="auth-icon">
-            <ShieldLockIcon size={22} />
-          </div>
-          <h1>Sign up</h1>
-          <p className="page-subtitle">Create a TrustVault account to store and share files.</p>
+    <div className="tv-auth-shell">
+      <form className="tv-auth-form" onSubmit={handleSubmit} noValidate>
+        <h1 className="tv-auth-heading">Sign up</h1>
+
+        <div className="tv-auth-alert">
+          <StatusMessage type="error" message={error} onDismiss={() => setError('')} />
         </div>
 
-        <StatusMessage type="error" message={error} onDismiss={() => setError('')} />
-
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="form-group">
-            <label htmlFor="signup-username">Username</label>
-            <input
-              id="signup-username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-              placeholder="e.g. alice_sec"
-              aria-describedby="signup-username-hint"
-              aria-invalid={Boolean(error && !username.trim())}
-              required
-            />
-            <span id="signup-username-hint" className="field-hint">
-              3–30 characters: letters, numbers, or underscores.
-            </span>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="signup-email">Email</label>
-            <input
-              id="signup-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              placeholder="alice@company.com"
-              aria-invalid={Boolean(error && !email.trim())}
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="signup-password">Password</label>
-            <input
-              id="signup-password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              placeholder="Minimum 10 characters"
-              aria-describedby="signup-password-hint"
-              aria-invalid={Boolean(error && !password)}
-              required
-            />
-            <span id="signup-password-hint" className="field-hint">
-              Minimum 10 characters, hashed server-side with bcrypt.
-            </span>
-          </div>
-
-          <button type="submit" className="btn-full" disabled={submitting}>
-            {submitting ? 'Creating account...' : 'Create account'}
-          </button>
-        </form>
-
-        <p className="muted auth-footer">
-          Already have an account? <Link to="/login">Sign in</Link>
-        </p>
-
-        <div className="auth-trust-strip">
-          <span className="auth-trust-item">
-            <AuditCheckIcon size={13} /> Private by default
-          </span>
-          <span className="auth-trust-item">
-            <AuditCheckIcon size={13} /> HttpOnly Strict cookies
-          </span>
+        <div className="tv-auth-input-wrap">
+          <svg
+            className="tv-auth-input-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            fill="#2e2e2e"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="M13.106 7.222c0-2.967-2.249-5.032-5.482-5.032-3.35 0-5.646 2.318-5.646 5.702 0 3.493 2.235 5.708 5.762 5.708.862 0 1.689-.123 2.304-.335v-.862c-.43.199-1.354.328-2.29.328-2.926 0-4.813-1.88-4.813-4.798 0-2.844 1.921-4.881 4.594-4.881 2.735 0 4.608 1.688 4.608 4.156 0 1.682-.554 2.769-1.416 2.769-.492 0-.772-.28-.772-.76V5.206H8.923v.834h-.11c-.266-.595-.881-.964-1.6-.964-1.4 0-2.378 1.162-2.378 2.823 0 1.737.957 2.906 2.379 2.906.8 0 1.415-.39 1.709-1.087h.11c.081.67.703 1.148 1.503 1.148 1.572 0 2.57-1.415 2.57-3.643zm-7.177.704c0-1.197.54-1.907 1.456-1.907.93 0 1.524.738 1.524 1.907S8.308 9.84 7.371 9.84c-.895 0-1.442-.725-1.442-1.914z" />
+          </svg>
+          <label htmlFor="signup-username" className="sr-only">
+            Username
+          </label>
+          <input
+            id="signup-username"
+            type="text"
+            className="tv-auth-input"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            placeholder="Username"
+            aria-describedby="signup-username-hint"
+            aria-invalid={Boolean(error && !username.trim())}
+            required
+          />
         </div>
-      </section>
+        <span id="signup-username-hint" className="tv-auth-hint">
+          3–30 chars: letters, numbers, or _
+        </span>
+
+        <div className="tv-auth-input-wrap">
+          <svg
+            className="tv-auth-input-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            fill="#2e2e2e"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="M0 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V4zm2-1a1 1 0 0 0-1 1v.217l7 4.2 7-4.2V4a1 1 0 0 0-1-1H2zm13 2.383-4.758 2.855L15 11.114v-5.73zm-.034 6.878L9.271 8.82 8 9.583 6.728 8.82l-5.694 3.44A1 1 0 0 0 2 13h12a1 1 0 0 0 .966-.739zM1 11.114l4.758-2.876L1 5.383v5.73z" />
+          </svg>
+          <label htmlFor="signup-email" className="sr-only">
+            Email
+          </label>
+          <input
+            id="signup-email"
+            type="email"
+            className="tv-auth-input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            placeholder="Email"
+            aria-invalid={Boolean(error && !email.trim())}
+            required
+          />
+        </div>
+
+        <div className="tv-auth-input-wrap">
+          <svg
+            className="tv-auth-input-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            fill="#2e2e2e"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="M8 1a2 2 0 0 1 2 2v4H6V3a2 2 0 0 1 2-2zm3 6V3a3 3 0 0 0-6 0v4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z" />
+          </svg>
+          <label htmlFor="signup-password" className="sr-only">
+            Password
+          </label>
+          <input
+            id="signup-password"
+            type="password"
+            className="tv-auth-input"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="new-password"
+            placeholder="Password"
+            aria-describedby="signup-password-hint"
+            aria-invalid={Boolean(error && !password)}
+            required
+          />
+        </div>
+        <span id="signup-password-hint" className="tv-auth-hint">
+          Minimum 10 characters
+        </span>
+
+        <button type="submit" className="tv-auth-submit" disabled={submitting}>
+          {submitting ? 'Creating account...' : 'Create account'}
+        </button>
+
+        <Link to="/login" className="tv-auth-link">
+          Already have an account? Sign in
+        </Link>
+      </form>
     </div>
   );
 }

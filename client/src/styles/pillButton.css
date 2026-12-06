@@ -1,0 +1,135 @@
+/*
+ * From Uiverse.io by xueyuantan - https://uiverse.io/xueyuantan/rotten-pig-19
+ * MIT License, Copyright (c) xueyuantan (????)
+ */
+
+.btn:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill),
+button:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill) {
+  min-width: 9em;
+  height: 3em;
+  padding: 0 1.25em;
+  border-radius: 30em;
+  font-size: 15px;
+  font-family: inherit;
+  font-weight: 600;
+  border: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  overflow: hidden;
+  z-index: 1;
+  background: #f1f5f9;
+  color: #0f172a;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow:
+    6px 6px 12px #c5c5c5,
+    -6px -6px 12px #ffffff;
+}
+
+.btn:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill).btn-sm,
+button:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill).btn-sm {
+  min-width: auto;
+  height: 2.35em;
+  padding: 0 1em;
+  font-size: 0.82rem;
+}
+
+.btn:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill).btn-full,
+button:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill).btn-full {
+  width: 100%;
+}
+
+.btn:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill).btn-danger,
+button:not(
+    .tv-auth-submit,
+    .tv-logout-btn,
+    .tv-upload-btn,
+    .alert-dismiss,
+    .filter-pill
+  ).btn-danger {
+  color: #b91c1c;
+}
+
+.btn:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill)::before,
+button:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill)::before {
+  content: '';
+  width: 0;
+  height: 100%;
+  border-radius: 30em;
+  position: absolute;
+  top: 0;
+  left: 0;
+  background-image: linear-gradient(to right, #0fd850 0%, #f9f047 100%);
+  transition: 0.5s ease;
+  display: block;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.btn:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill):hover:not(
+    :disabled
+  ),
+button:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill):hover:not(
+    :disabled
+  ),
+.btn:not(
+    .tv-auth-submit,
+    .tv-logout-btn,
+    .tv-upload-btn,
+    .alert-dismiss,
+    .filter-pill
+  ):focus-visible:not(:disabled),
+button:not(
+    .tv-auth-submit,
+    .tv-logout-btn,
+    .tv-upload-btn,
+    .alert-dismiss,
+    .filter-pill
+  ):focus-visible:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+  text-decoration: none;
+}
+
+.btn:not(
+    .tv-auth-submit,
+    .tv-logout-btn,
+    .tv-upload-btn,
+    .alert-dismiss,
+    .filter-pill
+  ).btn-danger:hover:not(:disabled),
+button:not(
+    .tv-auth-submit,
+    .tv-logout-btn,
+    .tv-upload-btn,
+    .alert-dismiss,
+    .filter-pill
+  ).btn-danger:hover:not(:disabled) {
+  color: #7f1d1d;
+}
+
+.btn:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill):hover:not(
+    :disabled
+  )::before,
+button:not(.tv-auth-submit, .tv-logout-btn, .tv-upload-btn, .alert-dismiss, .filter-pill):hover:not(
+    :disabled
+  )::before,
+.btn:not(
+    .tv-auth-submit,
+    .tv-logout-btn,
+    .tv-upload-btn,
+    .alert-dismiss,
+    .filter-pill
+  ):focus-visible:not(:disabled)::before,
+button:not(
+    .tv-auth-submit,
+    .tv-logout-btn,
+    .tv-upload-btn,
+    .alert-dismiss,
+    .filter-pill
+  ):focus-visible:not(:disabled)::before {
+  width: 100%;
+}

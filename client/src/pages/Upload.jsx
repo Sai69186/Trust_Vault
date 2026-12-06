@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiUpload } from '../api.js';
-import { FileDocIcon, UploadCloudIcon } from '../components/Icons.jsx';
+import { FileDocIcon } from '../components/Icons.jsx';
+import { FileUploadDropzone } from '../components/FileUploadDropzone.jsx';
 import { StatusMessage } from '../components/UiFeedback.jsx';
+import { UploadButtonContent } from '../components/UploadButton.jsx';
+import { WaveInput } from '../components/WaveInput.jsx';
 import { formatFileSize } from '../utils/format.js';
 
 const ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.txt', '.docx'];
@@ -10,16 +13,37 @@ const MAX_CLIENT_BYTES = 10 * 1024 * 1024;
 
 export function Upload() {
   const navigate = useNavigate();
+  const fileInputRef = useRef(null);
 
   const [title, setTitle] = useState('');
   const [file, setFile] = useState(null);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  function handleFileChange(e) {
-    const selected = e.target.files?.[0] || null;
-    setFile(selected);
+  function selectFile(selected) {
+    setFile(selected || null);
     setError('');
+  }
+
+  function handleFileChange(e) {
+    selectFile(e.target.files?.[0]);
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    setDragging(false);
+    const dropped = e.dataTransfer?.files?.[0];
+    if (dropped) {
+      selectFile(dropped);
+    }
+  }
+
+  function clearSelectedFile() {
+    setFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   }
 
   async function handleSubmit(e) {
@@ -95,15 +119,13 @@ export function Upload() {
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="form-group">
-            <label htmlFor="upload-title">Title (optional)</label>
-            <input
+            <WaveInput
               id="upload-title"
-              type="text"
+              label="Title (optional)"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={200}
               aria-describedby="upload-title-hint"
-              placeholder="e.g. Q4 Security Report"
             />
             <span id="upload-title-hint" className="field-hint">
               Defaults to the uploaded filename if left blank.
@@ -111,49 +133,64 @@ export function Upload() {
           </div>
 
           <div className="form-group">
-            <div className="file-dropzone">
-              <div className="file-dropzone-head">
-                <UploadCloudIcon size={24} />
-                <div>
-                  <label htmlFor="upload-file">Document file</label>
-                  <div className="format-pills" aria-hidden="true">
-                    {ALLOWED_EXTENSIONS.map((ext) => (
-                      <span key={ext} className="format-pill">
-                        {ext}
-                      </span>
-                    ))}
-                    <span className="format-pill">Max 10 MB</span>
-                  </div>
+            <div className="file-dropzone-head">
+              <div>
+                <span className="file-dropzone-title">Document file</span>
+                <div className="format-pills" aria-hidden="true">
+                  {ALLOWED_EXTENSIONS.map((ext) => (
+                    <span key={ext} className="format-pill">
+                      {ext}
+                    </span>
+                  ))}
+                  <span className="format-pill">Max 10 MB</span>
                 </div>
               </div>
+            </div>
 
-              <input
-                id="upload-file"
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.txt,.docx"
-                aria-describedby="upload-file-hint"
-                aria-invalid={Boolean(error && !file)}
-                onChange={handleFileChange}
-                required
-              />
-              <span id="upload-file-hint" className="field-hint">
-                Stored in PostgreSQL BYTEA with SHA-256 checksum; never served from disk.
-              </span>
+            <FileUploadDropzone
+              inputRef={fileInputRef}
+              id="upload-file"
+              accept=".pdf,.png,.jpg,.jpeg,.txt,.docx"
+              describedBy="upload-file-hint"
+              invalid={Boolean(error && !file)}
+              required
+              dragging={dragging}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={handleDrop}
+              onChange={handleFileChange}
+            />
 
-              {file && (
+            <span id="upload-file-hint" className="field-hint">
+              Stored in PostgreSQL BYTEA with SHA-256 checksum; never served from disk.
+            </span>
+
+            {file && (
+              <div className="file-selected-row">
                 <div className="file-selected-pill">
                   <FileDocIcon size={15} />
                   <span>
                     {file.name} ({formatFileSize(file.size)})
                   </span>
                 </div>
-              )}
-            </div>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  aria-label="Clear selected file"
+                  onClick={clearSelectedFile}
+                >
+                  Remove
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="actions-bar">
-            <button type="submit" disabled={submitting}>
-              {submitting ? 'Uploading...' : 'Upload'}
+            <button type="submit" className="tv-upload-btn" disabled={submitting}>
+              <UploadButtonContent label={submitting ? 'Uploading...' : 'Upload'} />
             </button>
           </div>
         </form>

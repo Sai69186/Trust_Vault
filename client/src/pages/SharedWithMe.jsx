@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api.js';
 import { DownloadIcon, EyeIcon, FileDocIcon } from '../components/Icons.jsx';
 import {
+  CopyLinkButton,
   EmptyState,
   LoadingState,
   PermissionBadge,
+  SearchInput,
   StatusMessage,
 } from '../components/UiFeedback.jsx';
 import { formatLocalDateTime } from '../utils/format.js';
@@ -14,6 +16,8 @@ export function SharedWithMe() {
   const navigate = useNavigate();
 
   const [documents, setDocuments] = useState([]);
+  const [search, setSearch] = useState('');
+  const [permFilter, setPermFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [pageStatus, setPageStatus] = useState(null);
   const [error, setError] = useState('');
@@ -51,6 +55,19 @@ export function SharedWithMe() {
     };
   }, [navigate]);
 
+  const filteredDocuments = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return documents.filter((doc) => {
+      if (permFilter !== 'all' && doc.my_permission !== permFilter) {
+        return false;
+      }
+      if (!query) return true;
+      return (
+        doc.title.toLowerCase().includes(query) || doc.owner_username.toLowerCase().includes(query)
+      );
+    });
+  }, [documents, search, permFilter]);
+
   if (pageStatus === 404) {
     return (
       <section className="card">
@@ -83,12 +100,54 @@ export function SharedWithMe() {
       <section className="card">
         <StatusMessage type="error" message={error} onDismiss={() => setError('')} />
 
+        {!loading && documents.length > 0 && (
+          <div className="toolbar-row">
+            <SearchInput
+              id="shared-docs-search"
+              label="Search shared documents"
+              value={search}
+              onChange={setSearch}
+              placeholder="Search by title or owner..."
+            />
+            <div className="filter-pills" role="group" aria-label="Filter by permission">
+              {['all', 'view', 'download'].map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  className={`filter-pill ${permFilter === lvl ? 'filter-pill--active' : ''}`}
+                  aria-pressed={permFilter === lvl}
+                  onClick={() => setPermFilter(lvl)}
+                >
+                  {lvl === 'all' ? 'All levels' : lvl}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {loading ? (
           <LoadingState message="Loading shared documents..." />
         ) : documents.length === 0 ? (
           <EmptyState
             title="Nothing shared with you yet"
             description="Documents shared with your account will appear here."
+          />
+        ) : filteredDocuments.length === 0 ? (
+          <EmptyState
+            title="No matching shared documents"
+            description="Adjust your search query or permission filter."
+            action={
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setSearch('');
+                  setPermFilter('all');
+                }}
+              >
+                Reset filters
+              </button>
+            }
           />
         ) : (
           <div className="table-wrap">
@@ -103,7 +162,7 @@ export function SharedWithMe() {
                 </tr>
               </thead>
               <tbody>
-                {documents.map((doc) => (
+                {filteredDocuments.map((doc) => (
                   <tr key={doc.id}>
                     <td>
                       <Link to={`/documents/${doc.id}`} className="doc-title-cell">
@@ -139,6 +198,7 @@ export function SharedWithMe() {
                             <span>Download</span>
                           </a>
                         )}
+                        <CopyLinkButton path={`/documents/${doc.id}`} />
                       </div>
                     </td>
                   </tr>

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api.js';
 import { AuditCheckIcon } from '../components/Icons.jsx';
 import { EmptyState, LoadingState, StatusMessage } from '../components/UiFeedback.jsx';
+import { WaveInput } from '../components/WaveInput.jsx';
 import { formatLocalDateTime } from '../utils/format.js';
 
 const ACTIONS = [
@@ -166,13 +167,11 @@ export function AdminAudit() {
           </div>
 
           <div className="form-group">
-            <label htmlFor="audit-username-filter">Username</label>
-            <input
+            <WaveInput
               id="audit-username-filter"
-              type="text"
+              label="Username"
               value={usernameFilter}
               onChange={(e) => setUsernameFilter(e.target.value)}
-              placeholder="Filter by actor or target username"
             />
           </div>
 
@@ -220,7 +219,15 @@ export function AdminAudit() {
                     <td>
                       <span className={`badge badge-action-${row.action}`}>{row.action}</span>
                     </td>
-                    <td>{row.document_title || row.document_id || '—'}</td>
+                    <td>
+                      {row.document_id ? (
+                        <Link to={`/documents/${encodeURIComponent(row.document_id)}`}>
+                          {row.document_title || row.document_id}
+                        </Link>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td>{row.target_username || '—'}</td>
                     <td className="mono">{row.ip || '—'}</td>
                     <td className="mono">
@@ -235,7 +242,7 @@ export function AdminAudit() {
           </div>
         )}
 
-        <div className="pagination-bar">
+        <nav className="pagination-bar" aria-label="Audit pagination">
           <span className="muted">Showing page {page}</span>
           <div className="pagination-controls">
             <button
@@ -255,7 +262,7 @@ export function AdminAudit() {
               Next
             </button>
           </div>
-        </div>
+        </nav>
       </section>
     </>
   );

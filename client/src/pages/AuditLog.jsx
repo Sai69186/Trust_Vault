@@ -136,7 +136,7 @@ export function AuditLog() {
           </div>
         )}
 
-        <div className="pagination-bar">
+        <nav className="pagination-bar" aria-label="Document audit pagination">
           <span className="muted">Showing page {page}</span>
           <div className="pagination-controls">
             <button
@@ -156,7 +156,7 @@ export function AuditLog() {
               Next
             </button>
           </div>
-        </div>
+        </nav>
       </section>
     </>
   );

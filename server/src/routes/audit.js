@@ -72,30 +72,31 @@ export function createAuditRouter({ pool, requireAuth }) {
     };
   }
 
-  router.use(requireAuth);
+  // Attach requireAuth per route (instead of router.use at /api) so unmatched
+  // /api/* paths fall through to notFoundApiHandler (404) even when unauthenticated.
 
   // Document-scoped audit log: owner or admin only via loadDocument('read_audit').
-  router.get('/documents/:id/audit', loadDocument('read_audit'), async (req, res) => {
+  router.get('/documents/:id/audit', requireAuth, loadDocument('read_audit'), async (req, res) => {
     const { page } = pageQuerySchema.parse(req.query);
     const logs = await listDocumentAuditLogs(pool, req.document.id, page);
     return res.json({ logs, page, per_page: 50 });
   });
 
   // All audit entries across documents owned by the signed-in user.
-  router.get('/audit/mine', async (req, res) => {
+  router.get('/audit/mine', requireAuth, async (req, res) => {
     const { page } = pageQuerySchema.parse(req.query);
     const logs = await listMyDocumentAuditLogs(pool, req.user.id, page);
     return res.json({ logs, page, per_page: 50 });
   });
 
   // Admin-only hash-chain verification endpoint (returns 404 to non-admins).
-  router.get('/audit/verify', requireAdmin404('verify_audit'), async (req, res) => {
+  router.get('/audit/verify', requireAuth, requireAdmin404('verify_audit'), async (req, res) => {
     const result = await verifyChain(pool);
     return res.json(result);
   });
 
   // Admin-only global audit log with parameterized action & username filters.
-  router.get('/audit', requireAdmin404('read_global_audit'), async (req, res) => {
+  router.get('/audit', requireAuth, requireAdmin404('read_global_audit'), async (req, res) => {
     const { action, username, page } = adminAuditQuerySchema.parse(req.query);
     const logs = await listAdminAuditLogs(pool, { action, username, page });
     return res.json({ logs, page, per_page: 50 });

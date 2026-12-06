@@ -267,4 +267,78 @@ describe('Lists UX (empty states & permission badges)', () => {
     expect(within(screen.getByRole('table')).getByText('owner')).toBeInTheDocument();
     expect(within(screen.getByRole('table')).getByText('2.0 KB')).toBeInTheDocument();
   });
+
+  it('filters MyDocuments by title search and clears search', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        documents: [
+          {
+            id: '55555555-5555-4555-8555-555555555555',
+            title: 'Board Deck',
+            size_bytes: 2048,
+            created_at: '2026-01-01T00:00:00.000Z',
+            share_count: 1,
+          },
+          {
+            id: '66666666-6666-4666-8666-666666666666',
+            title: 'Payroll Report',
+            size_bytes: 4096,
+            created_at: '2026-01-02T00:00:00.000Z',
+            share_count: 0,
+          },
+        ],
+      })
+    );
+
+    render(
+      <MemoryRouter>
+        <MyDocuments />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Board Deck')).toBeInTheDocument();
+    expect(screen.getByText('Payroll Report')).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText('Search my documents');
+    fireEvent.change(searchInput, { target: { value: 'Board' } });
+
+    expect(screen.getByText('Board Deck')).toBeInTheDocument();
+    expect(screen.queryByText('Payroll Report')).not.toBeInTheDocument();
+  });
+
+  it('filters SharedWithMe by permission level', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        documents: [
+          {
+            id: '77777777-7777-4777-8777-777777777777',
+            title: 'View Spec',
+            owner_username: 'alice',
+            my_permission: 'view',
+            created_at: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: '88888888-8888-4888-8888-888888888888',
+            title: 'Download Bundle',
+            owner_username: 'alice',
+            my_permission: 'download',
+            created_at: '2026-01-02T00:00:00.000Z',
+          },
+        ],
+      })
+    );
+
+    render(
+      <MemoryRouter>
+        <SharedWithMe />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('View Spec')).toBeInTheDocument();
+    expect(screen.getByText('Download Bundle')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'download' }));
+    expect(screen.queryByText('View Spec')).not.toBeInTheDocument();
+    expect(screen.getByText('Download Bundle')).toBeInTheDocument();
+  });
 });

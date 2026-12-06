@@ -1,0 +1,51 @@
+/*
+ * From Uiverse.io by Creatlydev - https://uiverse.io/Creatlydev/dangerous-donkey-67
+ * MIT License, Copyright (c) Creatlydev (Samir Yangua Ruiz)
+ */
+
+.tv-upload-btn {
+  --tv-upload-bg:
+    linear-gradient(180deg, hsla(0, 0%, 100%, 0.1), hsla(0, 0%, 100%, 0)), hsl(128, 52%, 45%);
+  box-shadow:
+    0 1px 2px #25114f66,
+    0 0 0 1px hsla(128, 50%, 45%, 0.761);
+  background-color: transparent;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 1rem 0.35rem 0.5rem;
+  cursor: pointer;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--tv-upload-bg);
+  white-space: nowrap;
+  border-radius: 6px;
+  border: 1px solid #fff3;
+  text-decoration: none;
+  transition:
+    filter 0.15s ease,
+    transform 0.05s ease;
+}
+
+.tv-upload-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  color: #ffffff;
+  background: var(--tv-upload-bg);
+  text-decoration: none;
+}
+
+.tv-upload-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.tv-upload-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.tv-upload-btn__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

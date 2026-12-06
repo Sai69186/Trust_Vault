@@ -4,11 +4,13 @@ import { apiFetch } from '../api.js';
 import { AuditCheckIcon, DownloadIcon, EyeIcon, ShieldLockIcon } from '../components/Icons.jsx';
 import {
   ConfirmDialog,
+  CopyLinkButton,
   EmptyState,
   LoadingState,
   PermissionBadge,
   StatusMessage,
 } from '../components/UiFeedback.jsx';
+import { WaveInput } from '../components/WaveInput.jsx';
 import { formatFileSize, formatLocalDateTime } from '../utils/format.js';
 
 export function DocumentDetails() {
@@ -200,6 +202,12 @@ export function DocumentDetails() {
 
   return (
     <>
+      <div className="breadcrumb-row">
+        <Link to={isOwner ? '/documents' : '/shared'} className="muted">
+          &larr; {isOwner ? 'Back to My documents' : 'Back to Shared with me'}
+        </Link>
+      </div>
+
       <section className="card">
         <div className="header-row">
           <div>
@@ -262,6 +270,8 @@ export function DocumentDetails() {
             </a>
           )}
 
+          <CopyLinkButton path={`/documents/${doc.id}`} className="btn-secondary" />
+
           {/* Hidden for UX only - the API refuses non-owners (see loadDocument). */}
           {isOwner && (
             <>
@@ -295,13 +305,11 @@ export function DocumentDetails() {
 
           <form onSubmit={handleShare} className="row details-table" noValidate>
             <div className="form-group">
-              <label htmlFor="share-user">Username or Email</label>
-              <input
+              <WaveInput
                 id="share-user"
-                type="text"
+                label="Username or Email"
                 value={shareTarget}
                 onChange={(e) => setShareTarget(e.target.value)}
-                placeholder="bob or bob@example.com"
                 maxLength={254}
                 aria-invalid={Boolean(actionError && !shareTarget.trim())}
                 required

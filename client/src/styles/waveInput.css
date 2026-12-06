@@ -1,0 +1,94 @@
+/*
+ * From Uiverse.io by liyaxu123 - https://uiverse.io/liyaxu123/warm-eel-62
+ * MIT License, Copyright (c) liyaxu123 (????)
+ */
+
+.tv-wave-field {
+  position: relative;
+  margin: 24px 0 6px;
+  width: 100%;
+}
+
+.tv-wave-field--search {
+  margin: 20px 0 4px;
+}
+
+.tv-wave-field input.tv-wave-input {
+  background-color: transparent;
+  border: 0;
+  border-bottom: 2px solid #64748b;
+  border-radius: 0;
+  display: block;
+  width: 100%;
+  padding: 12px 0 8px;
+  font-size: 16px;
+  color: #0f172a;
+  box-shadow: none;
+  transition: border-color 0.2s ease;
+}
+
+.tv-wave-field--with-icon input.tv-wave-input {
+  padding-left: 1.85rem;
+}
+
+.tv-wave-field input.tv-wave-input:hover {
+  border-color: #334155;
+}
+
+.tv-wave-field input.tv-wave-input:focus,
+.tv-wave-field input.tv-wave-input[data-filled='true'] {
+  outline: 0;
+  box-shadow: none;
+  border-bottom-color: #2563eb;
+}
+
+.tv-wave-icon {
+  position: absolute;
+  left: 0.2rem;
+  top: 52%;
+  transform: translateY(-50%);
+  color: #64748b;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  transition: color 0.2s ease;
+}
+
+.tv-wave-field:focus-within .tv-wave-icon {
+  color: #2563eb;
+}
+
+.tv-wave-field .tv-wave-label {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  margin-bottom: 0;
+  pointer-events: none;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.tv-wave-field--with-icon .tv-wave-label {
+  left: 1.85rem;
+}
+
+.tv-wave-chars {
+  display: inline-flex;
+  flex-wrap: nowrap;
+}
+
+.tv-wave-char {
+  display: inline-block;
+  font-size: 16px;
+  min-width: 4px;
+  color: #475569;
+  transition:
+    transform 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55),
+    color 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+
+.tv-wave-field input.tv-wave-input:focus ~ .tv-wave-label .tv-wave-char,
+.tv-wave-field input.tv-wave-input[data-filled='true'] ~ .tv-wave-label .tv-wave-char {
+  color: #2563eb;
+  transform: translateY(-28px);
+}

@@ -1,0 +1,117 @@
+/*
+ * From Uiverse.io by mymiamo - https://uiverse.io/mymiamo/yellow-rattlesnake-26
+ * MIT License, Copyright (c) mymiamo (Eray Durupınar)
+ */
+
+.tv-nav-menu {
+  --tv-menu-glass-border: rgba(255, 255, 255, 0.34);
+  --tv-menu-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  position: relative;
+  width: calc(100% - 20px);
+  max-width: 520px;
+  flex: 1 1 380px;
+  backdrop-filter: blur(12px) saturate(180%) contrast(200%);
+  -webkit-backdrop-filter: blur(12px) saturate(180%) contrast(200%);
+  background: rgba(0, 122, 255, 0.404);
+  border: 1px solid var(--tv-menu-glass-border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+  padding: 8px;
+  border-radius: 99rem;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  z-index: 50;
+}
+
+.tv-nav-menu--compact {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 210px;
+  max-width: 260px;
+}
+
+.tv-nav-menu::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 2px 2px 5px -2px rgba(255, 255, 255, 0.4),
+    inset -2px -2px 5px 2px rgba(255, 255, 255, 0.4),
+    inset 0 -2px 0 rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.tv-nav-menu a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  color: rgba(255, 255, 255, 0.9);
+  text-decoration: none;
+  padding: 10px 6px;
+  border-radius: 999rem;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 0.18s var(--tv-menu-ease-spring),
+    color 0.18s var(--tv-menu-ease-spring),
+    transform 0.18s var(--tv-menu-ease-spring),
+    box-shadow 0.3s ease-in-out;
+}
+
+.tv-nav-menu a:hover {
+  transition:
+    background 0.18s var(--tv-menu-ease-spring),
+    color 0.18s var(--tv-menu-ease-spring),
+    transform 0.18s var(--tv-menu-ease-spring),
+    box-shadow 0.3s ease-in-out;
+  background-color: rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 2px 2px 5px -2px rgba(255, 255, 255, 0.4),
+    inset -2px -1px 5px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -2px 0 rgba(255, 255, 255, 0.2);
+  transform: rotate(2.2deg);
+  color: rgba(0, 122, 255, 0.7);
+  text-decoration: none;
+}
+
+.tv-nav-menu a svg {
+  width: 1.4rem;
+  height: 1.4rem;
+  font-size: 1.4rem;
+  flex-shrink: 0;
+}
+
+.tv-nav-menu a span {
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  margin-top: 4px;
+  text-align: center;
+}
+
+.tv-nav-menu a.active {
+  background: rgba(237, 237, 237, 0.6);
+  color: rgba(0, 122, 255, 0.9);
+}
+
+.tv-nav-menu a:active {
+  transform: scale(0.98);
+}
+
+@media (max-width: 960px) {
+  .tv-nav-menu:not(.tv-nav-menu--compact) {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .tv-nav-menu a span {
+    font-size: 0.7rem;
+  }
+}

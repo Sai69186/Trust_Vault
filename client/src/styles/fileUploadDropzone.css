@@ -1,0 +1,92 @@
+/*
+ * From Uiverse.io by alsaad1060 - https://uiverse.io/alsaad1060/polite-otter-85
+ * MIT License, Copyright (c) alsaad1060
+ */
+
+.tv-file-upload-form {
+  width: fit-content;
+  height: fit-content;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0.75rem auto;
+}
+
+.tv-file-upload-form label.tv-file-upload-label {
+  position: relative;
+  display: block;
+  cursor: pointer;
+  background-color: #ddd;
+  padding: 30px 70px;
+  border-radius: 40px;
+  border: 2px dashed rgb(82, 82, 82);
+  box-shadow: 0px 0px 200px -50px rgba(0, 0, 0, 0.719);
+  margin-bottom: 0;
+  color: #1f2937;
+  font-size: 1rem;
+  font-weight: 500;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.tv-file-upload-form label.tv-file-upload-label--active {
+  background-color: #d0d0d0;
+  border-color: rgb(14, 14, 14);
+}
+
+.tv-file-upload-form label.tv-file-upload-label:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.tv-file-upload-form label.tv-file-upload-label input[type='file'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
+
+.tv-file-upload-form label.tv-file-upload-label svg {
+  height: 50px;
+  width: auto;
+  fill: rgb(82, 82, 82);
+  margin-bottom: 20px;
+}
+
+.tv-file-upload-design {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.tv-file-upload-design p {
+  margin: 0;
+}
+
+.tv-file-upload-browse {
+  background-color: rgb(82, 82, 82);
+  padding: 5px 15px;
+  border-radius: 10px;
+  color: white;
+  transition: all 0.3s;
+}
+
+.tv-file-upload-browse:hover,
+.tv-file-upload-form label.tv-file-upload-label:hover .tv-file-upload-browse {
+  background-color: rgb(14, 14, 14);
+}
+
+@media (max-width: 480px) {
+  .tv-file-upload-form label.tv-file-upload-label {
+    padding: 24px 36px;
+  }
+}

@@ -299,7 +299,7 @@ async function setupAuditEnv() {
     .set('X-CSRF-Token', alice.csrfToken)
     .send({ usernameOrEmail: 'bob', permission: 'download' });
 
-  return { pool, alice, bob, charlie, admin, docId };
+  return { app, pool, alice, bob, charlie, admin, docId };
 }
 
 describe('Read-only audit routes', () => {
@@ -401,6 +401,25 @@ describe('Read-only audit routes', () => {
         const res = await admin.agent[method](url).set('X-CSRF-Token', admin.csrfToken).send({});
         expect(res.status).toBe(404);
       }
+    }
+  });
+
+  it('unknown /api routes return 404 JSON even when unauthenticated, while audit routes return 401', async () => {
+    const { app, docId } = await setupAuditEnv();
+    const anon = request.agent(app);
+
+    const missingRes = await anon.get('/api/does-not-exist');
+    expect(missingRes.status).toBe(404);
+    expect(missingRes.body).toEqual({ error: 'Not found' });
+
+    for (const url of [
+      '/api/audit',
+      '/api/audit/verify',
+      '/api/audit/mine',
+      `/api/documents/${docId}/audit`,
+    ]) {
+      const res = await anon.get(url);
+      expect(res.status).toBe(401);
     }
   });
 });
