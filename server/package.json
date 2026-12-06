@@ -13,6 +13,7 @@
     "migrate": "node-pg-migrate up -m migrations",
     "migrate:down": "node-pg-migrate down -m migrations",
     "create-admin": "node scripts/create-admin.js",
+    "create-reset-link": "node scripts/create-reset-link.js",
     "verify-audit": "node scripts/verify-audit.js",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write ."

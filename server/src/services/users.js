@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 
 // Fixed bcrypt cost factor of 12 for all password hashes.
@@ -18,12 +19,117 @@ export async function findUserById(client, userId) {
 
 export async function findUserByUsername(client, username) {
   const result = await client.query(
-    `SELECT id, username, email, role, password_hash
+    `SELECT id, username, email, role, password_hash, totp_enabled, totp_secret
      FROM users
      WHERE username = $1`,
     [String(username).trim()]
   );
   return result.rows[0] ?? null;
+}
+
+export async function findUserByEmail(client, email) {
+  const result = await client.query(
+    `SELECT id, username, email, role
+     FROM users
+     WHERE LOWER(email) = LOWER($1)
+     LIMIT 1`,
+    [String(email).trim()]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function findUserByEmailOrUsername(client, target) {
+  const value = String(target).trim();
+  const result = await client.query(
+    `SELECT id, username, email, role
+     FROM users
+     WHERE username = $1 OR LOWER(email) = LOWER($1)
+     LIMIT 1`,
+    [value]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function getUserMfaById(client, userId) {
+  const result = await client.query(
+    'SELECT id, username, password_hash, totp_enabled, totp_secret FROM users WHERE id = $1',
+    [userId]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function setUserTotpPendingSecret(client, { userId, encryptedSecret }) {
+  await client.query('UPDATE users SET totp_secret = $1, totp_enabled = FALSE WHERE id = $2', [
+    encryptedSecret,
+    userId,
+  ]);
+}
+
+export async function enableUserTotp(client, userId) {
+  await client.query('UPDATE users SET totp_enabled = TRUE WHERE id = $1', [userId]);
+}
+
+export async function disableUserTotp(client, userId) {
+  await client.query('UPDATE users SET totp_secret = NULL, totp_enabled = FALSE WHERE id = $1', [
+    userId,
+  ]);
+}
+
+export function hashResetToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
+}
+
+export async function createPasswordResetToken(client, userId, ttlMinutes = 15) {
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashResetToken(rawToken);
+  const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
+
+  // Invalidate any prior unused reset tokens for this user before issuing a new one.
+  await client.query(
+    'UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL',
+    [userId]
+  );
+
+  await client.query(
+    `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+     VALUES ($1, $2, $3)`,
+    [userId, tokenHash, expiresAt]
+  );
+
+  return rawToken;
+}
+
+export async function consumePasswordResetToken(
+  client,
+  { rawToken, newPassword, bcryptRounds = BCRYPT_COST }
+) {
+  const tokenHash = hashResetToken(rawToken);
+  const claimed = await client.query(
+    `UPDATE password_reset_tokens
+     SET used_at = NOW()
+     WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()
+     RETURNING user_id`,
+    [tokenHash]
+  );
+
+  const row = claimed.rows[0];
+  if (!row) {
+    return null;
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, bcryptRounds);
+  const userResult = await client.query(
+    `UPDATE users
+     SET password_hash = $1
+     WHERE id = $2
+     RETURNING id, username`,
+    [passwordHash, row.user_id]
+  );
+
+  // Revoke active sessions for the user after password reset.
+  await client.query(`DELETE FROM session WHERE sess::jsonb->>'userId' = $1`, [row.user_id]);
+
+  return userResult.rows[0] ?? null;
 }
 
 /**

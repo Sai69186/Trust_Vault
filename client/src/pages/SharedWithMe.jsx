@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { apiFetch, apiUrl } from '../api.js';
+import { apiFetch, apiUrl, triggerDocumentDownload } from '../api.js';
+import { HardenedPreviewModal } from '../components/HardenedPreviewModal.jsx';
 import { DownloadIcon, EyeIcon, FileDocIcon } from '../components/Icons.jsx';
 import {
   CopyLinkButton,
@@ -21,6 +22,7 @@ export function SharedWithMe() {
   const [loading, setLoading] = useState(true);
   const [pageStatus, setPageStatus] = useState(null);
   const [error, setError] = useState('');
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -182,9 +184,11 @@ export function SharedWithMe() {
                         </Link>
                         <a
                           href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
-                          target="_blank"
-                          rel="noopener noreferrer"
                           className="btn btn-sm"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setPreviewDoc(doc);
+                          }}
                         >
                           <EyeIcon size={14} />
                           <span>View</span>
@@ -193,6 +197,19 @@ export function SharedWithMe() {
                           <a
                             href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/download`)}
                             className="btn btn-secondary btn-sm"
+                            onClick={async (e) => {
+                              e.preventDefault();
+                              setError('');
+                              try {
+                                await triggerDocumentDownload(doc.id, doc.title);
+                              } catch (err) {
+                                if (err.status === 401) {
+                                  navigate('/login', { replace: true });
+                                } else {
+                                  setError(err.message);
+                                }
+                              }
+                            }}
                           >
                             <DownloadIcon size={14} />
                             <span>Download</span>
@@ -208,6 +225,8 @@ export function SharedWithMe() {
           </div>
         )}
       </section>
+
+      <HardenedPreviewModal documentItem={previewDoc} onClose={() => setPreviewDoc(null)} />
     </>
   );
 }

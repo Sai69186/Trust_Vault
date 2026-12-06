@@ -52,11 +52,15 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  async function login({ username, password }) {
+  async function login({ username, password, totpCode }) {
+    const body = totpCode ? { username, password, totpCode } : { username, password };
     const data = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { username, password },
+      body,
     });
+    if (data?.mfaRequired) {
+      return { mfaRequired: true };
+    }
     // Server regenerates the session ID on login, so drop any pre-login CSRF token
     // and store the session-bound JWT in memory only.
     clearCsrfToken();

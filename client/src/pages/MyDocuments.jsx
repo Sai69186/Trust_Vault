@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch, apiUrl } from '../api.js';
+import { HardenedPreviewModal } from '../components/HardenedPreviewModal.jsx';
 import { AuditCheckIcon, EyeIcon, FileDocIcon } from '../components/Icons.jsx';
 import { UploadButtonContent } from '../components/UploadButton.jsx';
 import {
@@ -22,6 +23,7 @@ export function MyDocuments() {
   const [loading, setLoading] = useState(true);
   const [pageStatus, setPageStatus] = useState(null);
   const [error, setError] = useState('');
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -189,9 +191,11 @@ export function MyDocuments() {
                         </Link>
                         <a
                           href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
-                          target="_blank"
-                          rel="noopener noreferrer"
                           className="btn btn-sm"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setPreviewDoc(doc);
+                          }}
                         >
                           <EyeIcon size={14} />
                           <span>View</span>
@@ -213,6 +217,8 @@ export function MyDocuments() {
           </div>
         )}
       </section>
+
+      <HardenedPreviewModal documentItem={previewDoc} onClose={() => setPreviewDoc(null)} />
     </>
   );
 }

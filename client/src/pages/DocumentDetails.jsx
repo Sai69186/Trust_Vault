@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { apiFetch, apiUrl } from '../api.js';
+import { apiFetch, apiUrl, triggerDocumentDownload } from '../api.js';
+import { HardenedPreviewModal } from '../components/HardenedPreviewModal.jsx';
 import { AuditCheckIcon, DownloadIcon, EyeIcon, ShieldLockIcon } from '../components/Icons.jsx';
 import {
   ConfirmDialog,
@@ -30,6 +31,7 @@ export function DocumentDetails() {
 
   // Confirm dialog state: { type: 'revoke', share } | { type: 'delete' } | null
   const [pendingConfirm, setPendingConfirm] = useState(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const loadDetails = useCallback(async () => {
     setPageStatus(null);
@@ -252,9 +254,11 @@ export function DocumentDetails() {
         <div className="actions-bar">
           <a
             href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
-            target="_blank"
-            rel="noopener noreferrer"
             className="btn"
+            onClick={(e) => {
+              e.preventDefault();
+              setPreviewOpen(true);
+            }}
           >
             <EyeIcon size={15} />
             <span>View</span>
@@ -264,6 +268,19 @@ export function DocumentDetails() {
             <a
               href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/download`)}
               className="btn btn-secondary"
+              onClick={async (e) => {
+                e.preventDefault();
+                setActionError('');
+                try {
+                  await triggerDocumentDownload(doc.id, doc.title);
+                } catch (err) {
+                  if (err.status === 401) {
+                    navigate('/login', { replace: true });
+                  } else {
+                    setActionError(err.message);
+                  }
+                }
+              }}
             >
               <DownloadIcon size={15} />
               <span>Download</span>
@@ -401,6 +418,11 @@ export function DocumentDetails() {
             executeRevoke(pendingConfirm.share);
           }
         }}
+      />
+
+      <HardenedPreviewModal
+        documentItem={previewOpen ? doc : null}
+        onClose={() => setPreviewOpen(false)}
       />
     </>
   );

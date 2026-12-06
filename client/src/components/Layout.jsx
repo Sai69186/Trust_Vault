@@ -3,7 +3,7 @@
  * MIT License, Copyright (c) vinodjangid07 (Vinod Jangid)
  */
 
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth.js';
 import { AuditCheckIcon, EyeIcon, FileDocIcon, ShieldLockIcon, UploadCloudIcon } from './Icons.jsx';
 import { NavMenu } from './NavMenu.jsx';
@@ -100,6 +100,14 @@ export function Layout() {
                   {user.role}
                 </span>
               </div>
+
+              <Link
+                to="/security"
+                className="user-security-link"
+                title="Two-factor authentication settings"
+              >
+                2FA
+              </Link>
 
               <span className="navbar-divider" aria-hidden="true" />
 

@@ -208,3 +208,65 @@ export async function apiUpload(path, formData, options = {}) {
   }
   return null;
 }
+
+function extractFilenameFromDisposition(disposition) {
+  if (!disposition) return null;
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const plainMatch = disposition.match(/filename="?([^";]+)"?/i);
+  return plainMatch?.[1]?.trim() || null;
+}
+
+/**
+ * Fetches raw document bytes via fetch() so both httpOnly `tv.sid` cookies AND
+ * in-memory `Authorization: Bearer <token>` work even in cross-origin deployments.
+ */
+export async function fetchDocumentBlob(path) {
+  const headers = new Headers();
+  if (cachedAuthToken) {
+    headers.set('Authorization', `Bearer ${cachedAuthToken}`);
+  }
+
+  const res = await fetch(apiUrl(path), {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      clearCsrfToken();
+      clearAuthToken();
+      onUnauthorizedHandler?.();
+    }
+    throw new ApiError(res.status, await parseErrorResponse(res));
+  }
+
+  const blob = await res.blob();
+  const contentType = res.headers.get('content-type') || blob.type || 'application/octet-stream';
+  const filename = extractFilenameFromDisposition(res.headers.get('content-disposition'));
+  return { blob, contentType, filename };
+}
+
+export async function triggerDocumentDownload(docId, fallbackTitle = 'document') {
+  const { blob, filename } = await fetchDocumentBlob(
+    `/api/documents/${encodeURIComponent(docId)}/download`
+  );
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename || fallbackTitle;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  }
+}

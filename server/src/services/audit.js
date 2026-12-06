@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 import { getPool } from '../db.js';
+import {
+  appendAuditCheckpoint,
+  getAuditCheckpointConfig,
+  readAuditCheckpoints,
+} from './auditCheckpoint.js';
 
 // Fixed advisory lock key so concurrent transactions serialize hash-chain appends
 // in PostgreSQL without blocking SELECT queries.
@@ -137,15 +142,40 @@ export async function writeAudit(
     ]
   );
 
-  return insertResult.rows[0];
+  const row = insertResult.rows[0];
+  if (Array.isArray(client.onCommitCallbacks)) {
+    client.onCommitCallbacks.push(() => appendAuditCheckpoint(row));
+  }
+
+  return row;
 }
 
 /**
- * Verifies the entire `audit_log` hash chain in batches of 1000 rows ordered by `id ASC`.
+ * Verifies the entire `audit_log` hash chain in batches of 1000 rows ordered by `id ASC`,
+ * and cross-checks any HMAC-signed external checkpoints against the DB rows.
  * Returns `{ ok: true, checked, firstBadId: null }` when valid, or
  * `{ ok: false, checked, firstBadId }` pointing to the first tampered/broken row.
  */
-export async function verifyChain(clientOrPool = getPool()) {
+export async function verifyChain(clientOrPool = getPool(), checkpointOverride = null) {
+  const checkpointCfg = checkpointOverride ?? getAuditCheckpointConfig();
+  const checkpointRead = checkpointCfg?.filePath
+    ? readAuditCheckpoints(checkpointCfg)
+    : { ok: true, checkpoints: [], reason: null };
+
+  if (!checkpointRead.ok) {
+    return {
+      ok: false,
+      checked: 0,
+      firstBadId: checkpointRead.badId ?? null,
+      reason: checkpointRead.reason,
+    };
+  }
+
+  const checkpointById = new Map();
+  for (const cp of checkpointRead.checkpoints) {
+    checkpointById.set(cp.id, cp);
+  }
+
   let lastId = 0;
   let checked = 0;
   let expectedPrevHash = GENESIS_HASH;
@@ -199,6 +229,17 @@ export async function verifyChain(clientOrPool = getPool()) {
         return { ok: false, checked, firstBadId: rowId };
       }
 
+      const externalCp = checkpointById.get(rowId);
+      if (externalCp && externalCp.hash !== row.hash) {
+        return {
+          ok: false,
+          checked,
+          firstBadId: rowId,
+          reason: `External audit checkpoint mismatch at id=${rowId}`,
+        };
+      }
+      checkpointById.delete(rowId);
+
       expectedPrevHash = row.hash;
       lastId = rowId;
     }
@@ -206,6 +247,16 @@ export async function verifyChain(clientOrPool = getPool()) {
     if (batch.rows.length < VERIFY_BATCH_SIZE) {
       break;
     }
+  }
+
+  if (checkpointById.size > 0) {
+    const missingId = Math.min(...checkpointById.keys());
+    return {
+      ok: false,
+      checked,
+      firstBadId: missingId,
+      reason: `External audit checkpoint id=${missingId} is missing from PostgreSQL audit_log`,
+    };
   }
 
   return { ok: true, checked, firstBadId: null };

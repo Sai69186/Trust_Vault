@@ -10,6 +10,7 @@
     "lint": "npm --prefix server run lint && npm --prefix client run lint",
     "migrate": "npm --prefix server run migrate",
     "create-admin": "npm --prefix server run create-admin",
+    "create-reset-link": "npm --prefix server run create-reset-link",
     "verify-audit": "npm --prefix server run verify-audit"
   },
   "devDependencies": {

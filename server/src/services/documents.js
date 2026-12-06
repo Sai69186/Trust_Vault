@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
+import { runThreatScan } from './scanner.js';
 
 // Strict allowlist mapping expected file extensions to verified magic-byte MIME types.
 // Both extension AND real fileTypeFromBuffer() MIME must match; client-supplied
@@ -35,7 +36,7 @@ export function sanitizeFilename(rawName) {
  * For .txt (no magic bytes), accepts only valid UTF-8 with zero NUL bytes.
  * Always returns OUR detected MIME type, ignoring spoofable req.file.mimetype.
  */
-export async function detectAndValidateFile(file) {
+export async function detectAndValidateFile(file, options = {}) {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length === 0) {
     const err = new Error('Uploaded file is empty or missing');
     err.status = 400;
@@ -78,11 +79,15 @@ export async function detectAndValidateFile(file) {
     }
     try {
       new TextDecoder('utf-8', { fatal: true }).decode(file.buffer);
+      await runThreatScan(file.buffer, 'text/plain', options.clamAv);
       return { mimeType: 'text/plain', originalFilename };
-    } catch {
-      const err = new Error('Text file must be valid UTF-8');
-      err.status = 400;
-      throw err;
+    } catch (err) {
+      if (err?.status) {
+        throw err;
+      }
+      const invalidErr = new Error('Text file must be valid UTF-8');
+      invalidErr.status = 400;
+      throw invalidErr;
     }
   }
 
@@ -94,6 +99,8 @@ export async function detectAndValidateFile(file) {
     err.status = 400;
     throw err;
   }
+
+  await runThreatScan(file.buffer, detected.mime, options.clamAv);
 
   return { mimeType: detected.mime, originalFilename };
 }

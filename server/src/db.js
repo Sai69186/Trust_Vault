@@ -45,14 +45,19 @@ export async function withTransaction(fn, pool = getPool()) {
   try {
     await client.query('BEGIN');
     client.inTransaction = true;
+    client.onCommitCallbacks = [];
     const result = await fn(client);
     await client.query('COMMIT');
+    for (const cb of client.onCommitCallbacks) {
+      await Promise.resolve(cb()).catch(() => {});
+    }
     return result;
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
     delete client.inTransaction;
+    delete client.onCommitCallbacks;
     client.release();
   }
 }

@@ -19,6 +19,7 @@ import { createRequestLogger } from './logger.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createDocumentsRouter } from './routes/documents.js';
 import { createAuditRouter } from './routes/audit.js';
+import { setAuditCheckpointConfig } from './services/auditCheckpoint.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PgSession = connectPgSimple(session);
@@ -29,6 +30,10 @@ const PgSession = connectPgSimple(session);
 export function createApp(options = {}) {
   const config = loadConfig(options.config);
   const pool = options.pool ?? getPool();
+  setAuditCheckpointConfig({
+    filePath: config.auditCheckpointPath,
+    secret: config.sessionSecret,
+  });
   const app = express();
 
   // Trust reverse proxy hops (Render / Nginx) so req.ip and secure cookies work accurately.
@@ -49,10 +54,11 @@ export function createApp(options = {}) {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],
-          imgSrc: ["'self'", 'data:'],
+          imgSrc: ["'self'", 'data:', 'blob:'],
           connectSrc: ["'self'", ...config.corsOrigins],
           fontSrc: ["'self'"],
-          objectSrc: ["'none'"],
+          frameSrc: ["'self'", 'blob:'],
+          objectSrc: ["'self'", 'blob:'],
           baseUri: ["'self'"],
           frameAncestors: ["'none'"],
         },

@@ -4,6 +4,9 @@ import { Layout } from './components/Layout.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
 import { Login } from './pages/Login.jsx';
 import { Signup } from './pages/Signup.jsx';
+import { ForgotPassword } from './pages/ForgotPassword.jsx';
+import { ResetPassword } from './pages/ResetPassword.jsx';
+import { SecuritySettings } from './pages/SecuritySettings.jsx';
 import { MyDocuments } from './pages/MyDocuments.jsx';
 import { SharedWithMe } from './pages/SharedWithMe.jsx';
 import { Upload } from './pages/Upload.jsx';
@@ -21,6 +24,16 @@ export function App() {
             <Route path="/" element={<Navigate to="/documents" replace />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
+            <Route
+              path="/security"
+              element={
+                <ProtectedRoute>
+                  <SecuritySettings />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/documents"
               element={
