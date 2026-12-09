@@ -9,6 +9,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.jsx';
+import { Layout } from '../components/Layout.jsx';
 import { AdminLogin } from './AdminLogin.jsx';
 import { DocumentDetails } from './DocumentDetails.jsx';
 import { Login } from './Login.jsx';
@@ -648,5 +649,55 @@ describe('Lists UX (empty states & permission badges)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Ledger' }));
     expect(screen.getByRole('table')).toBeInTheDocument();
+  });
+});
+
+describe('Logout UX', () => {
+  it('disables the Logout button while pending so double-clicking sends only one request', async () => {
+    let resolveLogout;
+    let logoutCalls = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: { id: 'u-1', username: 'alice', role: 'user' } }, 200);
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
+      }
+      if (url === '/api/auth/logout' && init.method === 'POST') {
+        logoutCalls += 1;
+        return new Promise((resolve) => {
+          resolveLogout = () => resolve(jsonResponse({ ok: true }, 200));
+        });
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/documents']}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="/documents" element={<div>Documents Home</div>} />
+              <Route path="/login" element={<div>Login Page</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const logoutBtn = await screen.findByRole('button', { name: 'Logout' });
+    fireEvent.click(logoutBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Logging out' })).toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Logging out' }));
+    expect(logoutCalls).toBe(1);
+
+    resolveLogout();
+    expect(await screen.findByText('Login Page')).toBeInTheDocument();
+    expect(logoutCalls).toBe(1);
   });
 });

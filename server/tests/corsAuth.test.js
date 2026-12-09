@@ -197,6 +197,13 @@ describe('CORS & session-bound JWT auth flow', () => {
 
     const cookieAfterLogout = await agent.get('/api/auth/me');
     expect(cookieAfterLogout.status).toBe(401);
+
+    const csrfAfterLogout = await agent.get('/api/csrf-token');
+    const idempotentLogout = await agent
+      .post('/api/auth/logout')
+      .set('X-CSRF-Token', csrfAfterLogout.body.csrfToken);
+    expect(idempotentLogout.status).toBe(200);
+    expect(idempotentLogout.body).toEqual({ ok: true });
   });
 
   it('creates an admin or user account matching the selected signup role option', async () => {

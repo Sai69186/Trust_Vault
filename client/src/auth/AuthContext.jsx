@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   apiFetch,
   clearAuthToken,
@@ -16,6 +16,7 @@ import { AuthContext } from './useAuth.js';
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const logoutPromiseRef = useRef(null);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -97,17 +98,30 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
-    try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
-    } catch (err) {
-      // If the session already expired or was invalidated (401), still clear local state.
-      if (err.status !== 401) {
-        throw err;
+    if (logoutPromiseRef.current) {
+      return logoutPromiseRef.current;
+    }
+
+    const pending = (async () => {
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch (err) {
+        // If the session already expired or was invalidated (401/403), still clear local state.
+        if (err.status !== 401 && err.status !== 403) {
+          throw err;
+        }
+      } finally {
+        clearCsrfToken();
+        clearAuthToken();
+        setUser(null);
       }
+    })();
+
+    logoutPromiseRef.current = pending;
+    try {
+      return await pending;
     } finally {
-      clearCsrfToken();
-      clearAuthToken();
-      setUser(null);
+      logoutPromiseRef.current = null;
     }
   }
 

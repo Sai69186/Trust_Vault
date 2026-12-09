@@ -172,14 +172,16 @@ export function createAuthRouter({ pool, config, requireAuth }) {
     return res.json({ user: outcome.user, token });
   });
 
-  router.post('/logout', requireAuth, async (req, res) => {
-    await withTransaction(async (client) => {
-      await writeAudit(client, {
-        req,
-        actor: req.user,
-        action: 'logout',
-      });
-    }, pool);
+  router.post('/logout', async (req, res) => {
+    if (req.user) {
+      await withTransaction(async (client) => {
+        await writeAudit(client, {
+          req,
+          actor: req.user,
+          action: 'logout',
+        });
+      }, pool);
+    }
 
     const targetSessionId = req.authSessionId;
     await destroySession(req);
