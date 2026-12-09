@@ -167,6 +167,72 @@ describe('Signup UX', () => {
       })
     );
   });
+
+  it('requires invite code when Admin role is selected and routes verified admin to /admin/audit', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: null }, 200);
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
+      }
+      if (url === '/api/auth/signup' && init.method === 'POST') {
+        return jsonResponse({ user: { id: 'a-2', username: 'sec_admin', role: 'admin' } }, 201);
+      }
+      if (url === '/api/auth/login' && init.method === 'POST') {
+        return jsonResponse(
+          { user: { id: 'a-2', username: 'sec_admin', role: 'admin' }, token: 'jwt-admin' },
+          200
+        );
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/signup']}>
+          <Routes>
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/admin/audit" element={<div>Admin Audit Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const roleSelect = await screen.findByLabelText('Account role');
+    fireEvent.change(roleSelect, { target: { value: 'admin' } });
+
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'sec_admin' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'sec@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass123!' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), {
+      target: { value: 'StrongPass123!' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('Admin invite code is required.')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/signup', expect.anything());
+
+    fireEvent.change(screen.getByLabelText('Admin invite code'), {
+      target: { value: 'SuperSecretAdminInvite2026' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('Admin Audit Page')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/signup',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          username: 'sec_admin',
+          email: 'sec@example.com',
+          password: 'StrongPass123!',
+          accountType: 'admin',
+          adminInviteCode: 'SuperSecretAdminInvite2026',
+        }),
+      })
+    );
+  });
 });
 
 describe('DocumentDetails UX', () => {

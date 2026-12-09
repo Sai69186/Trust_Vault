@@ -98,6 +98,36 @@ export async function recordLoginAttempt(client, { username, ip, succeeded }) {
 }
 
 /**
+ * Provisions an administrator account from the CLI or invite-code-verified admin signup.
+ * Never reachable from public unverified signup (POST /api/auth/signup requires a verified
+ * ADMIN_INVITE_CODE match).
+ */
+export async function createAdminSignupUser(
+  client,
+  { username, email, password, bcryptRounds = BCRYPT_COST }
+) {
+  const normalizedEmail = normalizeEmail(email);
+  const passwordHash = await bcrypt.hash(password, bcryptRounds);
+
+  try {
+    const result = await client.query(
+      `INSERT INTO users (username, email, password_hash, role)
+       VALUES ($1, $2, $3, 'admin')
+       RETURNING id, username, role`,
+      [username.trim(), normalizedEmail, passwordHash]
+    );
+    return result.rows[0];
+  } catch (err) {
+    if (err.code === '23505') {
+      const conflictError = new Error('Username or email already exists');
+      conflictError.status = 409;
+      throw conflictError;
+    }
+    throw err;
+  }
+}
+
+/**
  * Provisions an administrator account.
  * Security Rule 8: Must ONLY be invoked by server/scripts/create-admin.js, never an API route.
  */

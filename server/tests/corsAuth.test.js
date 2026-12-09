@@ -48,7 +48,7 @@ function createAuthCorsMockPool() {
         username,
         email,
         password_hash: passwordHash,
-        role: 'user',
+        role: sql.includes("'admin'") ? 'admin' : 'user',
         created_at: new Date(),
       };
       users.push(user);
@@ -197,5 +197,57 @@ describe('CORS & session-bound JWT auth flow', () => {
 
     const cookieAfterLogout = await agent.get('/api/auth/me');
     expect(cookieAfterLogout.status).toBe(401);
+  });
+
+  it('supports invite-code-gated admin signup while rejecting invalid/missing invite codes and raw role escalation', async () => {
+    const pool = createAuthCorsMockPool();
+    const app = createApp({
+      pool,
+      config: {
+        nodeEnv: 'test',
+        databaseUrl: 'postgresql://mock/test',
+        sessionSecret: secret,
+        adminInviteCode: 'SuperSecretAdminInvite2026',
+        bcryptRounds: 4,
+      },
+    });
+
+    const agent = request.agent(app);
+    const csrfRes = await agent.get('/api/csrf-token');
+    const csrfToken = csrfRes.body.csrfToken;
+
+    // Raw role='admin' without accountType='admin' + invite code still creates role='user'
+    const rawRoleRes = await agent.post('/api/auth/signup').set('X-CSRF-Token', csrfToken).send({
+      username: 'raw_role_user',
+      email: 'raw@example.com',
+      password: 'StrongPassword123!',
+      role: 'admin',
+    });
+    expect(rawRoleRes.status).toBe(201);
+    expect(rawRoleRes.body.user.role).toBe('user');
+
+    // accountType='admin' with wrong invite code -> 403
+    const badCodeRes = await agent.post('/api/auth/signup').set('X-CSRF-Token', csrfToken).send({
+      username: 'bad_admin',
+      email: 'badadmin@example.com',
+      password: 'StrongPassword123!',
+      accountType: 'admin',
+      adminInviteCode: 'wrong-code',
+    });
+    expect(badCodeRes.status).toBe(403);
+
+    // accountType='admin' with matching ADMIN_INVITE_CODE -> 201 role='admin'
+    const adminRes = await agent.post('/api/auth/signup').set('X-CSRF-Token', csrfToken).send({
+      username: 'verified_admin',
+      email: 'verifiedadmin@example.com',
+      password: 'StrongPassword123!',
+      accountType: 'admin',
+      adminInviteCode: 'SuperSecretAdminInvite2026',
+    });
+    expect(adminRes.status).toBe(201);
+    expect(adminRes.body.user).toMatchObject({
+      username: 'verified_admin',
+      role: 'admin',
+    });
   });
 });
