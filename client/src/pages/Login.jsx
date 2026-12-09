@@ -45,7 +45,7 @@ export function Login() {
 
   return (
     <div className="tv-auth-shell">
-      <form className="tv-auth-form" onSubmit={handleSubmit} noValidate>
+      <form className="tv-auth-form tv-auth-form--admin" onSubmit={handleSubmit} noValidate>
         <h1 className="tv-auth-heading">Login</h1>
 
         <div className="tv-auth-alert">
