@@ -143,7 +143,7 @@ export async function getOwnerUsername(client, ownerId) {
 
 /**
  * Lists active (non-revoked) shares for a document.
- * Security Rule 12: Must only be called when caller has 'owner' permission.
+ * Security Rule 12: Must only be called when caller has 'owner' or 'admin' permission.
  */
 export async function listActiveDocumentShares(client, documentId) {
   const result = await client.query(
@@ -153,6 +153,33 @@ export async function listActiveDocumentShares(client, documentId) {
      WHERE s.document_id = $1 AND s.revoked_at IS NULL
      ORDER BY s.created_at DESC`,
     [documentId]
+  );
+  return result.rows;
+}
+
+/**
+ * Lists all non-deleted documents across all users for administrator oversight.
+ * Never loads file bytes.
+ */
+export async function listAllDocuments(client) {
+  const result = await client.query(
+    `SELECT
+       d.id,
+       d.title,
+       d.original_filename,
+       d.mime_type,
+       d.size_bytes,
+       d.created_at,
+       u.username AS owner_username,
+       (
+         SELECT COUNT(*)::int
+         FROM shares s
+         WHERE s.document_id = d.id AND s.revoked_at IS NULL
+       ) AS share_count
+     FROM documents d
+     JOIN users u ON u.id = d.owner_id
+     WHERE d.deleted_at IS NULL
+     ORDER BY d.created_at DESC`
   );
   return result.rows;
 }

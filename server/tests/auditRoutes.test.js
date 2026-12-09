@@ -334,7 +334,7 @@ describe('Read-only audit routes', () => {
   });
 
   it('non-admin gets 404 on /api/audit and /api/audit/verify; admin can filter and verify chain', async () => {
-    const { alice, admin, docId } = await setupAuditEnv();
+    const { alice, charlie, admin, docId } = await setupAuditEnv();
 
     // Non-admin receives 404 (not 403) and generates access_denied audit entries
     const deniedList = await alice.agent.get('/api/audit');
@@ -348,7 +348,7 @@ describe('Read-only audit routes', () => {
     const adminDocAudit = await admin.agent.get(`/api/documents/${docId}/audit`);
     expect(adminDocAudit.status).toBe(200);
     expect(adminDocAudit.body.logs).toHaveLength(2);
-    expect((await admin.agent.get(`/api/documents/${docId}`)).status).toBe(404);
+    expect((await charlie.agent.get(`/api/documents/${docId}/audit`)).status).toBe(404);
 
     // Admin reads all logs with empty query params (as sent by filter form)
     const adminAll = await admin.agent.get('/api/audit?action=&username=&page=');

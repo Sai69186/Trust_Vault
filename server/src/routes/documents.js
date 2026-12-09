@@ -13,6 +13,7 @@ import {
   getDocumentBytes,
   getOwnerUsername,
   listActiveDocumentShares,
+  listAllDocuments,
   listMyDocuments,
   listSharedDocuments,
   revokeDocumentShare,
@@ -131,7 +132,29 @@ export function createDocumentsRouter({ pool, config, requireAuth }) {
     return res.json({ documents });
   });
 
-  // GET /api/documents/:id — document details; active shares only visible to owner/admin.
+  // GET /api/documents/all — admin-only listing of all non-deleted documents across all users.
+  router.get('/all', async (req, res) => {
+    if (!req.user || req.user.role !== 'admin') {
+      if (req.user) {
+        await withTransaction(async (client) => {
+          await writeAudit(client, {
+            req,
+            actor: req.user,
+            action: 'access_denied',
+            details: {
+              attempted: 'list_all_documents',
+              path: req.path,
+            },
+          });
+        }, pool);
+      }
+      return res.status(404).json({ error: 'Not found' });
+    }
+    const documents = await listAllDocuments(pool);
+    return res.json({ documents });
+  });
+
+  // GET /api/documents/:id — document details; active shares visible to owner or admin.
   router.get('/:id', loadDocument('view'), async (req, res) => {
     const details = await withTransaction(async (client) => {
       const { doc, permission } = await authorize(req.user, req.document.id, 'view', client);
@@ -147,8 +170,8 @@ export function createDocumentsRouter({ pool, config, requireAuth }) {
         my_permission: permission,
       };
 
-      // Security Rule 12: Never include the share list for non-owners.
-      if (permission === 'owner') {
+      // Security Rule 12: Never include the share list for non-owner/non-admin share recipients.
+      if (permission === 'owner' || permission === 'admin') {
         payload.shares = await listActiveDocumentShares(client, doc.id);
       }
 

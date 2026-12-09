@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.jsx';
 import { Layout } from '../components/Layout.jsx';
+import { AdminDocuments } from './AdminDocuments.jsx';
 import { AdminLogin } from './AdminLogin.jsx';
 import { DocumentDetails } from './DocumentDetails.jsx';
 import { Login } from './Login.jsx';
@@ -699,5 +700,109 @@ describe('Logout UX', () => {
     resolveLogout();
     expect(await screen.findByText('Login Page')).toBeInTheDocument();
     expect(logoutCalls).toBe(1);
+  });
+});
+
+describe('Admin Documents & Revocation UX', () => {
+  const docId = '77777777-7777-4777-8777-777777777777';
+  const shareId = '88888888-8888-4888-8888-888888888888';
+
+  it('lists all documents for admin with View, Download, Manage Shares, and Audit actions', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        documents: [
+          {
+            id: docId,
+            title: 'Employee Handbook.pdf',
+            mime_type: 'application/pdf',
+            size_bytes: 4096,
+            created_at: '2026-01-01T00:00:00.000Z',
+            owner_username: 'alice',
+            share_count: 2,
+          },
+        ],
+      })
+    );
+
+    render(
+      <MemoryRouter>
+        <AdminDocuments />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Employee Handbook.pdf')).toBeInTheDocument();
+    expect(screen.getByText('alice')).toBeInTheDocument();
+    expect(screen.getByText('2 active')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute(
+      'href',
+      `/api/documents/${docId}/view`
+    );
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
+      'href',
+      `/api/documents/${docId}/download`
+    );
+    expect(screen.getByRole('link', { name: 'Manage Shares' })).toHaveAttribute(
+      'href',
+      `/documents/${docId}`
+    );
+  });
+
+  it('allows admin in DocumentDetails to View, Download, Audit, and Revoke user shares without Delete/Share creation', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === `/api/documents/${docId}` && (!init.method || init.method === 'GET')) {
+        return jsonResponse({
+          id: docId,
+          title: 'Shared Policy',
+          mime_type: 'application/pdf',
+          size_bytes: 2048,
+          created_at: '2026-01-01T00:00:00.000Z',
+          owner_username: 'alice',
+          my_permission: 'admin',
+          shares: [
+            {
+              id: shareId,
+              username: 'bob',
+              email: 'bob@example.com',
+              permission: 'download',
+              created_at: '2026-01-01T00:00:00.000Z',
+            },
+          ],
+        });
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf' }, 200);
+      }
+      if (url === `/api/documents/${docId}/shares/${shareId}` && init.method === 'DELETE') {
+        return jsonResponse({ ok: true }, 200);
+      }
+      return jsonResponse({ error: 'Unexpected' }, 500);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/documents/${docId}`]}>
+        <Routes>
+          <Route path="/documents/:id" element={<DocumentDetails />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Shared Policy')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View Audit Log' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete document' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
+
+    expect(screen.getByText('bob')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+
+    expect(await screen.findByText('Revoked access for bob.')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/documents/${docId}/shares/${shareId}`,
+      expect.objectContaining({ method: 'DELETE' })
+    );
   });
 });

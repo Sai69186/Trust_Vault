@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api.js';
-import { AuditCheckIcon } from '../components/Icons.jsx';
+import { AuditCheckIcon, FileDocIcon } from '../components/Icons.jsx';
 import { EmptyState, LoadingState, StatusMessage } from '../components/UiFeedback.jsx';
 import { WaveInput } from '../components/WaveInput.jsx';
 import { formatAuditDetails, formatLocalDateTime } from '../utils/format.js';
@@ -134,6 +134,10 @@ export function AdminAudit() {
               Rows <strong>{logs.length}</strong>
             </span>
           </div>
+          <Link to="/admin/documents" className="btn btn-secondary">
+            <FileDocIcon size={16} />
+            <span>All Documents</span>
+          </Link>
           <button type="button" disabled={verifying} onClick={handleVerifyChain}>
             <AuditCheckIcon size={16} />
             <span>{verifying ? 'Verifying...' : 'Verify chain'}</span>

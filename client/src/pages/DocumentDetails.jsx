@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, apiUrl } from '../api.js';
+import { AuthContext } from '../auth/useAuth.js';
 import { AuditCheckIcon, DownloadIcon, EyeIcon } from '../components/Icons.jsx';
 import {
   ConfirmDialog,
@@ -16,6 +17,8 @@ import { formatFileSize, formatLocalDateTime, getFileBadgeInfo } from '../utils/
 export function DocumentDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const auth = useContext(AuthContext);
+  const callerIsAdmin = auth?.user?.role === 'admin';
 
   const [doc, setDoc] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -164,8 +167,11 @@ export function DocumentDetails() {
         <h1>Document not found</h1>
         <p className="muted">This document does not exist or you do not have access to it.</p>
         <div className="actions-bar">
-          <Link to="/documents" className="btn btn-secondary">
-            Back to My documents
+          <Link
+            to={callerIsAdmin ? '/admin/documents' : '/documents'}
+            className="btn btn-secondary"
+          >
+            {callerIsAdmin ? 'Back to All documents' : 'Back to My documents'}
           </Link>
         </div>
       </section>
@@ -178,8 +184,11 @@ export function DocumentDetails() {
         <h1>You don&apos;t have permission</h1>
         <p className="muted">You are not authorized to access this resource.</p>
         <div className="actions-bar">
-          <Link to="/documents" className="btn btn-secondary">
-            Back to My documents
+          <Link
+            to={callerIsAdmin ? '/admin/documents' : '/documents'}
+            className="btn btn-secondary"
+          >
+            {callerIsAdmin ? 'Back to All documents' : 'Back to My documents'}
           </Link>
         </div>
       </section>
@@ -190,22 +199,32 @@ export function DocumentDetails() {
     return (
       <section className="card">
         <StatusMessage type="error" message={error || 'Unable to load document.'} />
-        <Link to="/documents" className="btn btn-secondary">
-          Back to My documents
+        <Link to={callerIsAdmin ? '/admin/documents' : '/documents'} className="btn btn-secondary">
+          {callerIsAdmin ? 'Back to All documents' : 'Back to My documents'}
         </Link>
       </section>
     );
   }
 
-  const canDownload = doc.my_permission === 'download' || doc.my_permission === 'owner';
   const isOwner = doc.my_permission === 'owner';
+  const isAdmin = doc.my_permission === 'admin';
+  const canDownload = doc.my_permission === 'download' || isOwner || isAdmin;
+  const canManageShares = isOwner || isAdmin;
   const typeBadge = getFileBadgeInfo(doc.mime_type, doc.title);
 
   return (
     <>
       <div className="breadcrumb-row">
-        <Link to={isOwner ? '/documents' : '/shared'} className="muted">
-          &larr; {isOwner ? 'Back to My documents' : 'Back to Shared with me'}
+        <Link
+          to={isOwner ? '/documents' : isAdmin ? '/admin/documents' : '/shared'}
+          className="muted"
+        >
+          &larr;{' '}
+          {isOwner
+            ? 'Back to My documents'
+            : isAdmin
+              ? 'Back to All documents'
+              : 'Back to Shared with me'}
         </Link>
       </div>
 
@@ -290,63 +309,65 @@ export function DocumentDetails() {
 
             <CopyLinkButton path={`/documents/${doc.id}`} className="btn-secondary" />
 
-            {/* Hidden for UX only - the API refuses non-owners (see loadDocument). */}
+            {/* Hidden for UX only - the API refuses unauthorized callers (see loadDocument). */}
+            {(isOwner || isAdmin) && (
+              <Link
+                to={`/documents/${encodeURIComponent(doc.id)}/audit`}
+                className="btn btn-secondary"
+              >
+                <AuditCheckIcon size={15} />
+                <span>View Audit Log</span>
+              </Link>
+            )}
             {isOwner && (
-              <>
-                <Link
-                  to={`/documents/${encodeURIComponent(doc.id)}/audit`}
-                  className="btn btn-secondary"
-                >
-                  <AuditCheckIcon size={15} />
-                  <span>View Audit Log</span>
-                </Link>
-                <button
-                  type="button"
-                  className="btn-danger"
-                  disabled={actionBusy}
-                  onClick={() => setPendingConfirm({ type: 'delete' })}
-                >
-                  Delete document
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={actionBusy}
+                onClick={() => setPendingConfirm({ type: 'delete' })}
+              >
+                Delete document
+              </button>
             )}
           </div>
         </section>
 
-        {/* Hidden for UX only - the API refuses non-owners (see loadDocument). */}
-        {isOwner && (
+        {/* Owners can grant & revoke shares; admins can view active shares and revoke any user's share. */}
+        {canManageShares && (
           <section className="card">
-            <h2>Share Document</h2>
+            <h2>{isOwner ? 'Share Document' : 'Document Sharing Oversight'}</h2>
 
-            <form onSubmit={handleShare} className="row share-form-row details-table" noValidate>
-              <div className="form-group">
-                <WaveInput
-                  id="share-user"
-                  label="Username or Email"
-                  value={shareTarget}
-                  onChange={(e) => setShareTarget(e.target.value)}
-                  maxLength={254}
-                  aria-invalid={Boolean(actionError && !shareTarget.trim())}
-                  required
-                />
-              </div>
+            {isOwner && (
+              <form onSubmit={handleShare} className="row share-form-row details-table" noValidate>
+                <div className="form-group">
+                  <WaveInput
+                    id="share-user"
+                    label="Username or Email"
+                    value={shareTarget}
+                    onChange={(e) => setShareTarget(e.target.value)}
+                    maxLength={254}
+                    aria-invalid={Boolean(actionError && !shareTarget.trim())}
+                    required
+                  />
+                </div>
 
-              <div className="form-group">
-                <label htmlFor="share-permission">Permission</label>
-                <select
-                  id="share-permission"
-                  value={sharePermission}
-                  onChange={(e) => setSharePermission(e.target.value)}
-                >
-                  <option value="view">view (preview only)</option>
-                  <option value="download">download (preview &amp; save)</option>
-                </select>
-              </div>
+                <div className="form-group">
+                  <label htmlFor="share-permission">Permission</label>
+                  <select
+                    id="share-permission"
+                    value={sharePermission}
+                    onChange={(e) => setSharePermission(e.target.value)}
+                  >
+                    <option value="view">view (preview only)</option>
+                    <option value="download">download (preview &amp; save)</option>
+                  </select>
+                </div>
 
-              <button type="submit" disabled={actionBusy}>
-                Share
-              </button>
-            </form>
+                <button type="submit" disabled={actionBusy}>
+                  Share
+                </button>
+              </form>
+            )}
 
             <div className="details-table">
               <h3>Active Shares ({Array.isArray(doc.shares) ? doc.shares.length : 0})</h3>

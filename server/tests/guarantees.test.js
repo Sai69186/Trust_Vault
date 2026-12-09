@@ -226,6 +226,21 @@ function createStrictMockPool() {
         }));
       return { rows };
     }
+    if (sql.includes('FROM documents d') && sql.includes('JOIN users u')) {
+      const rows = documents
+        .filter((d) => d.deleted_at === null)
+        .map((d) => ({
+          id: d.id,
+          title: d.title,
+          original_filename: d.original_filename,
+          mime_type: d.mime_type,
+          size_bytes: d.size_bytes,
+          created_at: d.created_at,
+          owner_username: users.find((u) => u.id === d.owner_id)?.username || null,
+          share_count: shares.filter((s) => s.document_id === d.id && s.revoked_at === null).length,
+        }));
+      return { rows };
+    }
     if (sql.includes('FROM documents') && sql.includes('deleted_at IS NULL')) {
       const doc = documents.find((d) => d.id === params[0] && d.deleted_at === null);
       if (!doc) return { rows: [] };
@@ -697,7 +712,7 @@ describe('G3 PermissionLevels', () => {
 });
 
 describe('G4 OwnersOnly', () => {
-  it('bob (download share), mallory, and audit-only admin cannot share, revoke, or delete another user document; admin can audit it', async () => {
+  it('bob (download share) and mallory cannot share, revoke, or delete; admin can view, download, revoke shares, and audit without sharing or deleting', async () => {
     const { alice, bob, mallory, admin, docId } = await seedUsersAndAgents();
 
     // Alice grants Bob 'download'
@@ -778,11 +793,21 @@ describe('G4 OwnersOnly', () => {
     const docsBeforeAdmin = (await pool.query('SELECT * FROM documents')).rows;
     expect(docsBeforeAdmin.find((d) => d.id === docId).deleted_at).toBeNull();
 
-    // Audit-only admin CANNOT view, download, share, revoke, or delete Alice's unshared document (404),
-    // but CAN audit it via /documents/:id/audit and global /api/audit.
-    expect((await admin.get(`/api/documents/${docId}`)).status).toBe(404);
-    expect((await admin.get(`/api/documents/${docId}/view`)).status).toBe(404);
-    expect((await admin.get(`/api/documents/${docId}/download`)).status).toBe(404);
+    // Non-owner admin CANNOT share or delete Alice's document (404),
+    // CAN view, download, list all docs, audit, and revoke any user's share.
+    expect((await alice.get('/api/documents/all')).status).toBe(404);
+
+    const adminAllDocs = await admin.get('/api/documents/all');
+    expect(adminAllDocs.status).toBe(200);
+    expect(adminAllDocs.body.documents.some((d) => d.id === docId)).toBe(true);
+
+    const adminDetails = await admin.get(`/api/documents/${docId}`);
+    expect(adminDetails.status).toBe(200);
+    expect(adminDetails.body.my_permission).toBe('admin');
+    expect(adminDetails.body.shares.some((s) => s.id === bobShareId)).toBe(true);
+
+    expect((await admin.get(`/api/documents/${docId}/view`)).status).toBe(200);
+    expect((await admin.get(`/api/documents/${docId}/download`)).status).toBe(200);
 
     const adminShare = await admin
       .post(`/api/documents/${docId}/shares`)
@@ -794,6 +819,12 @@ describe('G4 OwnersOnly', () => {
       .delete(`/api/documents/${docId}`)
       .set('X-CSRF-Token', await getCsrf(admin));
     expect(adminDelete.status).toBe(404);
+
+    const adminRevokeBob = await admin
+      .delete(`/api/documents/${docId}/shares/${bobShareId}`)
+      .set('X-CSRF-Token', await getCsrf(admin));
+    expect(adminRevokeBob.status).toBe(200);
+    expect((await bob.get(`/api/documents/${docId}`)).status).toBe(404);
 
     const adminAudit = await admin.get(`/api/documents/${docId}/audit`);
     expect(adminAudit.status).toBe(200);

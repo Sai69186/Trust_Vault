@@ -12,6 +12,7 @@ import { Upload } from './pages/Upload.jsx';
 import { DocumentDetails } from './pages/DocumentDetails.jsx';
 import { AuditLog } from './pages/AuditLog.jsx';
 import { AdminAudit } from './pages/AdminAudit.jsx';
+import { AdminDocuments } from './pages/AdminDocuments.jsx';
 import { NotFound } from './pages/NotFound.jsx';
 
 function HomeRedirect() {
@@ -60,7 +61,7 @@ export function App() {
             <Route
               path="/documents/:id"
               element={
-                <ProtectedRoute userOnly>
+                <ProtectedRoute>
                   <DocumentDetails />
                 </ProtectedRoute>
               }
@@ -78,6 +79,14 @@ export function App() {
               element={
                 <ProtectedRoute requireAdmin>
                   <AdminAudit />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/documents"
+              element={
+                <ProtectedRoute requireAdmin>
+                  <AdminDocuments />
                 </ProtectedRoute>
               }
             />

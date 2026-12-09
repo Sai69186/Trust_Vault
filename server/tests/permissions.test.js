@@ -65,14 +65,16 @@ describe('permissions.authorize()', () => {
     }
   });
 
-  it('allows admin only for read_audit and returns NotFoundError for non-shared content/mutation actions', async () => {
+  it('allows admin for view, download, revoke, read_audit and throws NotFoundError for non-owned share/delete', async () => {
     const db = createMockDb({ documents: [ACTIVE_DOC] });
 
-    const auditResult = await authorize(ADMIN, DOC_ID, 'read_audit', db);
-    expect(auditResult.doc.id).toBe(DOC_ID);
-    expect(auditResult.permission).toBe('admin');
+    for (const action of ['view', 'download', 'revoke', 'read_audit']) {
+      const result = await authorize(ADMIN, DOC_ID, action, db);
+      expect(result.doc.id).toBe(DOC_ID);
+      expect(result.permission).toBe('admin');
+    }
 
-    for (const action of ['view', 'download', 'share', 'revoke', 'delete']) {
+    for (const action of ['share', 'delete']) {
       await expect(authorize(ADMIN, DOC_ID, action, db)).rejects.toBeInstanceOf(NotFoundError);
     }
   });

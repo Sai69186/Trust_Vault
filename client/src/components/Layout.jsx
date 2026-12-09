@@ -56,7 +56,10 @@ export function Layout() {
 
   const mainNavItems = user
     ? isAdmin
-      ? [{ to: '/admin/audit', label: 'Admin Audit', icon: <AuditCheckIcon size={16} /> }]
+      ? [
+          { to: '/admin/audit', label: 'Admin Audit', icon: <AuditCheckIcon size={16} /> },
+          { to: '/admin/documents', label: 'All Documents', icon: <FileDocIcon size={16} /> },
+        ]
       : [
           { to: '/documents', label: 'My documents', icon: <FileDocIcon size={16} /> },
           { to: '/shared', label: 'Shared with me', icon: <EyeIcon size={16} /> },
