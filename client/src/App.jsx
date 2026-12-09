@@ -36,7 +36,7 @@ export function App() {
             <Route
               path="/documents"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute userOnly>
                   <MyDocuments />
                 </ProtectedRoute>
               }
@@ -44,7 +44,7 @@ export function App() {
             <Route
               path="/shared"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute userOnly>
                   <SharedWithMe />
                 </ProtectedRoute>
               }
@@ -52,7 +52,7 @@ export function App() {
             <Route
               path="/upload"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute userOnly>
                   <Upload />
                 </ProtectedRoute>
               }
@@ -60,7 +60,7 @@ export function App() {
             <Route
               path="/documents/:id"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute userOnly>
                   <DocumentDetails />
                 </ProtectedRoute>
               }

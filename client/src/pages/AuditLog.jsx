@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch } from '../api.js';
+import { useAuth } from '../auth/useAuth.js';
 import { EmptyState, LoadingState, StatusMessage } from '../components/UiFeedback.jsx';
 import { formatAuditDetails, formatLocalDateTime } from '../utils/format.js';
 
 export function AuditLog() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
 
   const [logs, setLogs] = useState([]);
   const [page, setPage] = useState(1);
@@ -72,8 +75,11 @@ export function AuditLog() {
         <h1>You don&apos;t have permission</h1>
         <p className="muted">Only the document owner or an admin can view this audit log.</p>
         <div className="actions-bar">
-          <Link to={`/documents/${encodeURIComponent(id)}`} className="btn btn-secondary">
-            Back to Document Details
+          <Link
+            to={isAdmin ? '/admin/audit' : `/documents/${encodeURIComponent(id)}`}
+            className="btn btn-secondary"
+          >
+            {isAdmin ? 'Back to Admin Audit' : 'Back to Document Details'}
           </Link>
         </div>
       </section>
@@ -95,8 +101,11 @@ export function AuditLog() {
               Events <strong>{logs.length}</strong>
             </span>
           </div>
-          <Link to={`/documents/${encodeURIComponent(id)}`} className="btn btn-secondary">
-            Back to Details
+          <Link
+            to={isAdmin ? '/admin/audit' : `/documents/${encodeURIComponent(id)}`}
+            className="btn btn-secondary"
+          >
+            {isAdmin ? 'Back to Admin Audit' : 'Back to Details'}
           </Link>
         </div>
       </header>

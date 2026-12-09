@@ -9,6 +9,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.jsx';
+import { Layout } from '../components/Layout.jsx';
+import { ProtectedRoute } from '../components/ProtectedRoute.jsx';
 import { AdminAudit } from './AdminAudit.jsx';
 import { AdminLogin } from './AdminLogin.jsx';
 import { DocumentDetails } from './DocumentDetails.jsx';
@@ -689,5 +691,47 @@ describe('AdminLogin UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in as Admin' }));
 
     expect(await screen.findByText('Admin Console Page')).toBeInTheDocument();
+  });
+
+  it('shows only Admin Audit navigation for admins and redirects /documents to /admin/audit', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: { id: 'a-1', username: 'admin', role: 'admin' } }, 200);
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/documents']}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route
+                path="/documents"
+                element={
+                  <ProtectedRoute userOnly>
+                    <div>User Documents Page</div>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/audit"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <div>Admin Only Audits</div>
+                  </ProtectedRoute>
+                }
+              />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByText('Admin Only Audits')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Admin Audit' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'My documents' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Shared with me' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
   });
 });

@@ -227,7 +227,7 @@ export function AdminAudit() {
                             </span>
                           ) : (
                             <Link
-                              to={`/documents/${encodeURIComponent(row.document_id)}`}
+                              to={`/documents/${encodeURIComponent(row.document_id)}/audit`}
                               className="doc-title-cell"
                               title={row.document_title}
                             >
