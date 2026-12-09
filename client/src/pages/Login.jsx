@@ -19,7 +19,7 @@ export function Login() {
   const [submitting, setSubmitting] = useState(false);
 
   if (user) {
-    return <Navigate to="/documents" replace />;
+    return <Navigate to={user.role === 'admin' ? '/admin/audit' : '/documents'} replace />;
   }
 
   async function handleSubmit(e) {
@@ -34,8 +34,8 @@ export function Login() {
 
     setSubmitting(true);
     try {
-      await login({ username: username.trim(), password });
-      navigate('/documents');
+      const signedInUser = await login({ username: username.trim(), password });
+      navigate(signedInUser?.role === 'admin' ? '/admin/audit' : '/documents');
     } catch (err) {
       setError(err.message);
     } finally {

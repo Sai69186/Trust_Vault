@@ -34,31 +34,38 @@ export function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
+  const isAdmin = user?.role === 'admin';
+
   async function handleLogout() {
     try {
       await logout();
     } catch (err) {
       console.error('Logout failed:', err.message);
     } finally {
-      navigate('/login');
+      navigate(isAdmin ? '/admin/login' : '/login');
     }
   }
 
   const mainNavItems = user
-    ? [
-        { to: '/documents', label: 'My documents', icon: <FileDocIcon size={16} /> },
-        { to: '/shared', label: 'Shared with me', icon: <EyeIcon size={16} /> },
-        { to: '/upload', label: 'Upload', icon: <UploadCloudIcon size={16} /> },
-        // UX visibility only; the server enforces requireAdmin on /api/audit.
-        ...(user.role === 'admin'
-          ? [{ to: '/admin/audit', label: 'Admin audit', icon: <AuditCheckIcon size={16} /> }]
-          : []),
-      ]
+    ? isAdmin
+      ? [
+          // Dedicated admin console first for admin sessions.
+          { to: '/admin/audit', label: 'Admin console', icon: <AuditCheckIcon size={16} /> },
+          { to: '/documents', label: 'My documents', icon: <FileDocIcon size={16} /> },
+          { to: '/shared', label: 'Shared with me', icon: <EyeIcon size={16} /> },
+          { to: '/upload', label: 'Upload', icon: <UploadCloudIcon size={16} /> },
+        ]
+      : [
+          { to: '/documents', label: 'My documents', icon: <FileDocIcon size={16} /> },
+          { to: '/shared', label: 'Shared with me', icon: <EyeIcon size={16} /> },
+          { to: '/upload', label: 'Upload', icon: <UploadCloudIcon size={16} /> },
+        ]
     : [];
 
   const authNavItems = [
     { to: '/login', label: 'Login', icon: <ShieldLockIcon size={16} /> },
     { to: '/signup', label: 'Signup', icon: <UserPlusIcon /> },
+    { to: '/admin/login', label: 'Admin', icon: <AuditCheckIcon size={16} /> },
   ];
 
   return (
@@ -71,7 +78,7 @@ export function Layout() {
         <div className="navbar-accent-bar" aria-hidden="true" />
         <div className="navbar-inner">
           <div className="navbar-left">
-            <NavLink to="/documents" className="navbar-brand">
+            <NavLink to={isAdmin ? '/admin/audit' : '/documents'} className="navbar-brand">
               <span className="brand-mark">
                 <ShieldLockIcon size={18} />
               </span>

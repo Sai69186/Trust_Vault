@@ -15,7 +15,7 @@ export function ProtectedRoute({ children, requireAdmin = false }) {
 
   // Note: this is UX only; the API enforces access on every request.
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={requireAdmin ? '/admin/login' : '/login'} replace />;
   }
 
   // Note: this is UX only; the API enforces access on every request.

@@ -1,7 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext.jsx';
+import { useAuth } from './auth/useAuth.js';
 import { Layout } from './components/Layout.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
+import { AdminLogin } from './pages/AdminLogin.jsx';
 import { Login } from './pages/Login.jsx';
 import { Signup } from './pages/Signup.jsx';
 import { MyDocuments } from './pages/MyDocuments.jsx';
@@ -12,15 +14,25 @@ import { AuditLog } from './pages/AuditLog.jsx';
 import { AdminAudit } from './pages/AdminAudit.jsx';
 import { NotFound } from './pages/NotFound.jsx';
 
+function HomeRedirect() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return null;
+  }
+  return <Navigate to={user?.role === 'admin' ? '/admin/audit' : '/documents'} replace />;
+}
+
 export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
           <Route element={<Layout />}>
-            <Route path="/" element={<Navigate to="/documents" replace />} />
+            <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/admin" element={<Navigate to="/admin/audit" replace />} />
             <Route
               path="/documents"
               element={

@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.jsx';
 import { AdminAudit } from './AdminAudit.jsx';
+import { AdminLogin } from './AdminLogin.jsx';
 import { DocumentDetails } from './DocumentDetails.jsx';
 import { Login } from './Login.jsx';
 import { MyDocuments } from './MyDocuments.jsx';
@@ -562,5 +563,65 @@ describe('AdminAudit UX', () => {
       'href',
       '/documents/d-1/audit'
     );
+  });
+});
+
+describe('AdminLogin UX', () => {
+  it('blocks standard non-admin accounts on the Admin Portal and routes valid admins to /admin/audit', async () => {
+    let loginAttempt = 0;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: null }, 200);
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
+      }
+      if (url === '/api/auth/login' && init.method === 'POST') {
+        loginAttempt += 1;
+        if (loginAttempt === 1) {
+          return jsonResponse({ user: { id: 'u-1', username: 'alice', role: 'user' } }, 200);
+        }
+        return jsonResponse(
+          { user: { id: 'a-1', username: 'admin', role: 'admin' }, token: 'admin-jwt' },
+          200
+        );
+      }
+      if (url === '/api/auth/logout' && init.method === 'POST') {
+        return jsonResponse({ ok: true }, 200);
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/admin/login']}>
+          <Routes>
+            <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/admin/audit" element={<div>Admin Console Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const usernameInput = await screen.findByLabelText('Admin Username');
+    const passwordInput = screen.getByLabelText('Admin Password');
+
+    fireEvent.change(usernameInput, { target: { value: 'alice' } });
+    fireEvent.change(passwordInput, { target: { value: 'UserPass123!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in as Admin' }));
+
+    expect(
+      await screen.findByText('Administrator credentials are required for the Admin Portal.')
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({ method: 'POST' })
+    );
+
+    fireEvent.change(usernameInput, { target: { value: 'admin' } });
+    fireEvent.change(passwordInput, { target: { value: 'AdminVault2026!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in as Admin' }));
+
+    expect(await screen.findByText('Admin Console Page')).toBeInTheDocument();
   });
 });
