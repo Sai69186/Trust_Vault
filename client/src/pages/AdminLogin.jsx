@@ -11,7 +11,7 @@ import { StatusMessage } from '../components/UiFeedback.jsx';
 import '../styles/authForm.css';
 
 export function AdminLogin() {
-  const { user, login, logout } = useAuth();
+  const { user, login } = useAuth();
   const navigate = useNavigate();
 
   const [username, setUsername] = useState('');
@@ -35,12 +35,11 @@ export function AdminLogin() {
 
     setSubmitting(true);
     try {
-      const signedInUser = await login({ username: username.trim(), password });
-      if (signedInUser?.role !== 'admin') {
-        await logout();
-        setError('Administrator credentials are required for the Admin Portal.');
-        return;
-      }
+      await login({
+        username: username.trim(),
+        password,
+        requiredRole: 'admin',
+      });
       navigate('/admin/audit');
     } catch (err) {
       setError(err.message);

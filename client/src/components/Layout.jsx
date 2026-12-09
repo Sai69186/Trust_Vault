@@ -37,12 +37,13 @@ export function Layout() {
   const isAdmin = user?.role === 'admin';
 
   async function handleLogout() {
+    const target = isAdmin ? '/admin/login' : '/login';
     try {
       await logout();
     } catch (err) {
       console.error('Logout failed:', err.message);
     } finally {
-      navigate(isAdmin ? '/admin/login' : '/login');
+      navigate(target, { replace: true });
     }
   }
 

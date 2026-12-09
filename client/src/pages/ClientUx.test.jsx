@@ -90,6 +90,7 @@ describe('AdminLogin UX', () => {
         <MemoryRouter initialEntries={['/admin/login']}>
           <Routes>
             <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/documents" element={<div>User Documents Page</div>} />
             <Route path="/admin/audit" element={<div>Admin Audit Page</div>} />
           </Routes>
         </MemoryRouter>
@@ -108,6 +109,7 @@ describe('AdminLogin UX', () => {
     expect(
       await screen.findByText('Administrator credentials are required for the Admin Portal.')
     ).toBeInTheDocument();
+    expect(screen.queryByText('User Documents Page')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/auth/logout',
       expect.objectContaining({ method: 'POST' })

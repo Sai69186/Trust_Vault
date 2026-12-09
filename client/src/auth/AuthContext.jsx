@@ -52,11 +52,28 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  async function login({ username, password }) {
+  async function login({ username, password, requiredRole } = {}) {
     const data = await apiFetch('/api/auth/login', {
       method: 'POST',
       body: { username, password },
     });
+
+    if (requiredRole && data.user?.role !== requiredRole) {
+      // Clean up the server session immediately without ever populating React user state,
+      // preventing transient route redirects that mount protected pages mid-logout.
+      try {
+        await apiFetch('/api/auth/logout', {
+          method: 'POST',
+          headers: data.token ? { Authorization: `Bearer ${data.token}` } : {},
+        });
+      } catch {
+        // Ignore cleanup errors and ensure client memory stays cleared.
+      }
+      clearCsrfToken();
+      clearAuthToken();
+      throw new Error('Administrator credentials are required for the Admin Portal.');
+    }
+
     // Server regenerates the session ID on login, so drop any pre-login CSRF token
     // and store the session-bound JWT in memory only.
     clearCsrfToken();
