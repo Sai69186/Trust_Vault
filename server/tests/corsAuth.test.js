@@ -198,4 +198,57 @@ describe('CORS & session-bound JWT auth flow', () => {
     const cookieAfterLogout = await agent.get('/api/auth/me');
     expect(cookieAfterLogout.status).toBe(401);
   });
+
+  it('creates an admin or user account matching the selected signup role option', async () => {
+    const pool = createAuthCorsMockPool();
+    const app = createApp({
+      pool,
+      config: {
+        nodeEnv: 'test',
+        databaseUrl: 'postgresql://mock/test',
+        sessionSecret: secret,
+        bcryptRounds: 4,
+      },
+    });
+
+    const agent = request.agent(app);
+    const csrfRes = await agent.get('/api/csrf-token');
+    expect(csrfRes.status).toBe(200);
+
+    const adminSignup = await agent
+      .post('/api/auth/signup')
+      .set('X-CSRF-Token', csrfRes.body.csrfToken)
+      .send({
+        username: 'selected_admin',
+        email: 'selected_admin@example.com',
+        password: 'StrongPassword123!',
+        role: 'admin',
+      });
+    expect(adminSignup.status).toBe(201);
+    expect(adminSignup.body.user).toMatchObject({ username: 'selected_admin', role: 'admin' });
+
+    const adminLogin = await agent
+      .post('/api/auth/login')
+      .set('X-CSRF-Token', csrfRes.body.csrfToken)
+      .send({
+        username: 'selected_admin',
+        password: 'StrongPassword123!',
+      });
+    expect(adminLogin.status).toBe(200);
+    expect(adminLogin.body.user).toMatchObject({ username: 'selected_admin', role: 'admin' });
+
+    const csrfAfterLogin = await agent.get('/api/csrf-token');
+    expect(csrfAfterLogin.status).toBe(200);
+
+    const invalidRoleSignup = await agent
+      .post('/api/auth/signup')
+      .set('X-CSRF-Token', csrfAfterLogin.body.csrfToken)
+      .send({
+        username: 'bad_role_user',
+        email: 'bad_role@example.com',
+        password: 'StrongPassword123!',
+        role: 'superuser',
+      });
+    expect(invalidRoleSignup.status).toBe(400);
+  });
 });

@@ -83,12 +83,17 @@ export function AuthProvider({ children }) {
   }
 
   async function signup({ username, email, password, role = 'user' }) {
-    await apiFetch('/api/auth/signup', {
+    const created = await apiFetch('/api/auth/signup', {
       method: 'POST',
       body: { username, email, password, role },
     });
+    if (role && created?.user?.role && created.user.role !== role) {
+      throw new Error(
+        `Requested "${role}" account, but the server created "${created.user.role}". Please ensure the backend server is up to date.`
+      );
+    }
     // Sign the newly created user in so a fresh regenerated session cookie is issued.
-    return login({ username, password });
+    return login({ username, password, requiredRole: role === 'admin' ? 'admin' : undefined });
   }
 
   async function logout() {

@@ -421,6 +421,11 @@ export function Signup() {
             <option value="admin">Admin — Audit all users &amp; documents</option>
           </select>
         </div>
+        <span className="tv-auth-hint" style={{ marginTop: '2px' }}>
+          {role === 'admin'
+            ? 'Selected: Admin — signs into the Audit Portal (/admin/audit).'
+            : 'Selected: User — signs into My Documents (/documents).'}
+        </span>
 
         <button type="submit" className="tv-auth-submit" disabled={submitting}>
           {submitting ? 'Creating account...' : 'Create account'}
