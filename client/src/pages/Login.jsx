@@ -34,8 +34,8 @@ export function Login() {
 
     setSubmitting(true);
     try {
-      const signedInUser = await login({ username: username.trim(), password });
-      navigate(signedInUser?.role === 'admin' ? '/admin/audit' : '/documents');
+      const loggedInUser = await login({ username: username.trim(), password });
+      navigate(loggedInUser?.role === 'admin' ? '/admin/audit' : '/documents');
     } catch (err) {
       setError(err.message);
     } finally {

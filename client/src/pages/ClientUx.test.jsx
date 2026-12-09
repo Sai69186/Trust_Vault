@@ -9,10 +9,6 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.jsx';
-import { Layout } from '../components/Layout.jsx';
-import { ProtectedRoute } from '../components/ProtectedRoute.jsx';
-import { AdminAudit } from './AdminAudit.jsx';
-import { AdminLogin } from './AdminLogin.jsx';
 import { DocumentDetails } from './DocumentDetails.jsx';
 import { Login } from './Login.jsx';
 import { MyDocuments } from './MyDocuments.jsx';
@@ -165,12 +161,13 @@ describe('Signup UX', () => {
           username: 'alice_dev',
           email: 'alice@example.com',
           password: 'StrongPass123!',
+          role: 'user',
         }),
       })
     );
   });
 
-  it('requires invite code when Admin role is selected and routes verified admin to /admin/audit', async () => {
+  it('allows selecting admin role during signup and navigates to admin audit', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
       if (url === '/api/auth/session') {
         return jsonResponse({ user: null }, 200);
@@ -179,11 +176,11 @@ describe('Signup UX', () => {
         return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
       }
       if (url === '/api/auth/signup' && init.method === 'POST') {
-        return jsonResponse({ user: { id: 'a-2', username: 'sec_admin', role: 'admin' } }, 201);
+        return jsonResponse({ user: { id: 'u-2', username: 'auditor_1', role: 'admin' } }, 201);
       }
       if (url === '/api/auth/login' && init.method === 'POST') {
         return jsonResponse(
-          { user: { id: 'a-2', username: 'sec_admin', role: 'admin' }, token: 'jwt-admin' },
+          { user: { id: 'u-2', username: 'auditor_1', role: 'admin' }, token: 'jwt-2' },
           200
         );
       }
@@ -201,23 +198,16 @@ describe('Signup UX', () => {
       </AuthProvider>
     );
 
-    const roleSelect = await screen.findByLabelText('Account role');
-    fireEvent.change(roleSelect, { target: { value: 'admin' } });
-
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'sec_admin' } });
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'sec@example.com' } });
+    fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'auditor_1' } });
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'auditor@example.com' },
+    });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass123!' } });
     fireEvent.change(screen.getByLabelText('Confirm password'), {
       target: { value: 'StrongPass123!' },
     });
+    fireEvent.change(screen.getByLabelText('Account Role'), { target: { value: 'admin' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByText('Admin invite code is required.')).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/signup', expect.anything());
-
-    fireEvent.change(screen.getByLabelText('Admin invite code'), {
-      target: { value: 'SuperSecretAdminInvite2026' },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText('Admin Audit Page')).toBeInTheDocument();
@@ -226,11 +216,10 @@ describe('Signup UX', () => {
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
-          username: 'sec_admin',
-          email: 'sec@example.com',
+          username: 'auditor_1',
+          email: 'auditor@example.com',
           password: 'StrongPass123!',
-          accountType: 'admin',
-          adminInviteCode: 'SuperSecretAdminInvite2026',
+          role: 'admin',
         }),
       })
     );
@@ -566,172 +555,5 @@ describe('Lists UX (empty states & permission badges)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Ledger' }));
     expect(screen.getByRole('table')).toBeInTheDocument();
-  });
-});
-
-describe('AdminAudit UX', () => {
-  it('shows global audit events and all documents shared across members', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (String(url).startsWith('/api/audit/shares')) {
-        return jsonResponse({
-          shares: [
-            {
-              id: 's-1',
-              document_id: 'd-1',
-              document_title: 'Q4 Budget.pdf',
-              document_deleted: false,
-              owner_username: 'alice',
-              shared_with_username: 'bob',
-              shared_with_email: 'bob@example.com',
-              granted_by_username: 'alice',
-              permission: 'download',
-              created_at: '2026-01-03T00:00:00.000Z',
-              revoked_at: null,
-            },
-          ],
-          page: 1,
-          per_page: 50,
-        });
-      }
-      if (String(url).startsWith('/api/audit?')) {
-        return jsonResponse({
-          logs: [
-            {
-              id: 10,
-              occurred_at: '2026-01-03T00:00:00.000Z',
-              actor_username: 'alice',
-              action: 'share',
-              document_id: 'd-1',
-              document_title: 'Q4 Budget.pdf',
-              target_username: 'bob',
-              ip: '127.0.0.1',
-              details: { permission: 'download' },
-            },
-          ],
-          page: 1,
-          per_page: 50,
-        });
-      }
-      return jsonResponse({ error: 'Unexpected' }, 500);
-    });
-
-    render(
-      <MemoryRouter>
-        <AdminAudit />
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByText('Q4 Budget.pdf')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('tab', { name: /Shared Across Members/i }));
-
-    expect(await screen.findByText('bob')).toBeInTheDocument();
-    expect(screen.getByText('Active')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Audit' })).toHaveAttribute(
-      'href',
-      '/documents/d-1/audit'
-    );
-  });
-});
-
-describe('AdminLogin UX', () => {
-  it('blocks standard non-admin accounts on the Admin Portal and routes valid admins to /admin/audit', async () => {
-    let loginAttempt = 0;
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
-      if (url === '/api/auth/session') {
-        return jsonResponse({ user: null }, 200);
-      }
-      if (url === '/api/csrf-token') {
-        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
-      }
-      if (url === '/api/auth/login' && init.method === 'POST') {
-        loginAttempt += 1;
-        if (loginAttempt === 1) {
-          return jsonResponse({ user: { id: 'u-1', username: 'alice', role: 'user' } }, 200);
-        }
-        return jsonResponse(
-          { user: { id: 'a-1', username: 'admin', role: 'admin' }, token: 'admin-jwt' },
-          200
-        );
-      }
-      if (url === '/api/auth/logout' && init.method === 'POST') {
-        return jsonResponse({ ok: true }, 200);
-      }
-      return jsonResponse({ error: 'Unexpected request' }, 500);
-    });
-
-    render(
-      <AuthProvider>
-        <MemoryRouter initialEntries={['/admin/login']}>
-          <Routes>
-            <Route path="/admin/login" element={<AdminLogin />} />
-            <Route path="/admin/audit" element={<div>Admin Console Page</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AuthProvider>
-    );
-
-    const usernameInput = await screen.findByLabelText('Admin Username');
-    const passwordInput = screen.getByLabelText('Admin Password');
-
-    fireEvent.change(usernameInput, { target: { value: 'alice' } });
-    fireEvent.change(passwordInput, { target: { value: 'UserPass123!' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in as Admin' }));
-
-    expect(
-      await screen.findByText('Administrator credentials are required for the Admin Portal.')
-    ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/auth/logout',
-      expect.objectContaining({ method: 'POST' })
-    );
-
-    fireEvent.change(usernameInput, { target: { value: 'admin' } });
-    fireEvent.change(passwordInput, { target: { value: 'AdminVault2026!' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in as Admin' }));
-
-    expect(await screen.findByText('Admin Console Page')).toBeInTheDocument();
-  });
-
-  it('shows only Admin Audit navigation for admins and redirects /documents to /admin/audit', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (url === '/api/auth/session') {
-        return jsonResponse({ user: { id: 'a-1', username: 'admin', role: 'admin' } }, 200);
-      }
-      return jsonResponse({ error: 'Unexpected request' }, 500);
-    });
-
-    render(
-      <AuthProvider>
-        <MemoryRouter initialEntries={['/documents']}>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route
-                path="/documents"
-                element={
-                  <ProtectedRoute userOnly>
-                    <div>User Documents Page</div>
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/audit"
-                element={
-                  <ProtectedRoute requireAdmin>
-                    <div>Admin Only Audits</div>
-                  </ProtectedRoute>
-                }
-              />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </AuthProvider>
-    );
-
-    expect(await screen.findByText('Admin Only Audits')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Admin Audit' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'My documents' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Shared with me' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
   });
 });

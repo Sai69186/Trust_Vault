@@ -88,24 +88,37 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
     }
   });
 
-  it("signup creates role='user' even when role='admin' is posted", async () => {
+  it("signup defaults to role='user' and accepts explicit role='admin' when selected", async () => {
     const agent = request.agent(app);
-    const csrfToken = await getCsrfToken(agent);
+    const csrf1 = await getCsrfToken(agent);
 
-    const res = await agent.post('/api/auth/signup').set('X-CSRF-Token', csrfToken).send({
+    const userRes = await agent.post('/api/auth/signup').set('X-CSRF-Token', csrf1).send({
       username: 'alice_01',
       email: 'Alice@example.com',
+      password: 'StrongPassword123!',
+    });
+
+    expect(userRes.status).toBe(201);
+    expect(userRes.body.user).toMatchObject({
+      username: 'alice_01',
+      role: 'user',
+    });
+    expect(userRes.body.user.id).toBeTruthy();
+    expect(userRes.body.user.password_hash).toBeUndefined();
+
+    const csrf2 = await getCsrfToken(agent);
+    const adminRes = await agent.post('/api/auth/signup').set('X-CSRF-Token', csrf2).send({
+      username: 'admin_01',
+      email: 'Admin@example.com',
       password: 'StrongPassword123!',
       role: 'admin',
     });
 
-    expect(res.status).toBe(201);
-    expect(res.body.user).toMatchObject({
-      username: 'alice_01',
-      role: 'user',
+    expect(adminRes.status).toBe(201);
+    expect(adminRes.body.user).toMatchObject({
+      username: 'admin_01',
+      role: 'admin',
     });
-    expect(res.body.user.id).toBeTruthy();
-    expect(res.body.user.password_hash).toBeUndefined();
   });
 
   it('wrong password returns 401 with generic error', async () => {

@@ -27,23 +27,22 @@ export async function findUserByUsername(client, username) {
 }
 
 /**
- * Creates a standard user via public signup.
- * Security Rule 8: The INSERT never includes `role` (PostgreSQL DEFAULT 'user' applies),
- * so signup can never create an admin even if `role` is supplied in the request body.
+ * Creates a registered user via signup (defaults to 'user', supports 'admin' when explicitly selected).
  */
 export async function createUser(
   client,
-  { username, email, password, bcryptRounds = BCRYPT_COST }
+  { username, email, password, role = 'user', bcryptRounds = BCRYPT_COST }
 ) {
   const normalizedEmail = normalizeEmail(email);
+  const safeRole = role === 'admin' ? 'admin' : 'user';
   const passwordHash = await bcrypt.hash(password, bcryptRounds);
 
   try {
     const result = await client.query(
-      `INSERT INTO users (username, email, password_hash)
-       VALUES ($1, $2, $3)
+      `INSERT INTO users (username, email, password_hash, role)
+       VALUES ($1, $2, $3, $4)
        RETURNING id, username, role`,
-      [username.trim(), normalizedEmail, passwordHash]
+      [username.trim(), normalizedEmail, passwordHash, safeRole]
     );
     return result.rows[0];
   } catch (err) {
@@ -95,36 +94,6 @@ export async function recordLoginAttempt(client, { username, ip, succeeded }) {
      VALUES ($1, $2::inet, $3)`,
     [username ? String(username).trim() : null, ip || null, Boolean(succeeded)]
   );
-}
-
-/**
- * Provisions an administrator account from the CLI or invite-code-verified admin signup.
- * Never reachable from public unverified signup (POST /api/auth/signup requires a verified
- * ADMIN_INVITE_CODE match).
- */
-export async function createAdminSignupUser(
-  client,
-  { username, email, password, bcryptRounds = BCRYPT_COST }
-) {
-  const normalizedEmail = normalizeEmail(email);
-  const passwordHash = await bcrypt.hash(password, bcryptRounds);
-
-  try {
-    const result = await client.query(
-      `INSERT INTO users (username, email, password_hash, role)
-       VALUES ($1, $2, $3, 'admin')
-       RETURNING id, username, role`,
-      [username.trim(), normalizedEmail, passwordHash]
-    );
-    return result.rows[0];
-  } catch (err) {
-    if (err.code === '23505') {
-      const conflictError = new Error('Username or email already exists');
-      conflictError.status = 409;
-      throw conflictError;
-    }
-    throw err;
-  }
 }
 
 /**

@@ -65,15 +65,10 @@ export function AuthProvider({ children }) {
     return data.user;
   }
 
-  async function signup({ username, email, password, accountType = 'user', adminInviteCode }) {
+  async function signup({ username, email, password, role = 'user' }) {
     await apiFetch('/api/auth/signup', {
       method: 'POST',
-      body: {
-        username,
-        email,
-        password,
-        ...(accountType === 'admin' ? { accountType: 'admin', adminInviteCode } : {}),
-      },
+      body: { username, email, password, role },
     });
     // Sign the newly created user in so a fresh regenerated session cookie is issued.
     return login({ username, password });

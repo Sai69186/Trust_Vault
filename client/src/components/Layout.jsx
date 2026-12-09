@@ -48,7 +48,13 @@ export function Layout() {
 
   const mainNavItems = user
     ? isAdmin
-      ? [{ to: '/admin/audit', label: 'Admin Audit', icon: <AuditCheckIcon size={16} /> }]
+      ? [
+          // Dedicated admin console first for admin sessions.
+          { to: '/admin/audit', label: 'Admin console', icon: <AuditCheckIcon size={16} /> },
+          { to: '/documents', label: 'My documents', icon: <FileDocIcon size={16} /> },
+          { to: '/shared', label: 'Shared with me', icon: <EyeIcon size={16} /> },
+          { to: '/upload', label: 'Upload', icon: <UploadCloudIcon size={16} /> },
+        ]
       : [
           { to: '/documents', label: 'My documents', icon: <FileDocIcon size={16} /> },
           { to: '/shared', label: 'Shared with me', icon: <EyeIcon size={16} /> },

@@ -46,16 +46,6 @@ function parseAdminEnv(env = process.env) {
 }
 
 async function main() {
-  if (
-    process.argv.includes('--if-configured') &&
-    !process.env.ADMIN_USERNAME &&
-    !process.env.ADMIN_EMAIL &&
-    !process.env.ADMIN_PASSWORD
-  ) {
-    console.log('Admin env vars not set; skipping automatic admin provisioning.');
-    return;
-  }
-
   // Load .env (via config.js) and validate core server DB config first.
   const config = loadConfig();
   const adminEnv = parseAdminEnv(process.env);

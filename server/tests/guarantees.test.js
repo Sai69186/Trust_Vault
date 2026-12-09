@@ -126,13 +126,13 @@ function createStrictMockPool() {
       return { rows: [user] };
     }
     if (sql.includes('INSERT INTO users')) {
-      const [username, email, passwordHash] = params;
+      const [username, email, passwordHash, role = 'user'] = params;
       const user = {
         id: crypto.randomUUID(),
         username,
         email,
         password_hash: passwordHash,
-        role: 'user',
+        role,
         created_at: new Date(),
       };
       users.push(user);
@@ -697,7 +697,7 @@ describe('G3 PermissionLevels', () => {
 });
 
 describe('G4 OwnersOnly', () => {
-  it('bob (download share) and mallory cannot share, revoke, or delete; cross-doc revoke fails; admin can share, revoke, and delete', async () => {
+  it('bob (download share), mallory, and audit-only admin cannot share, revoke, or delete another user document; admin can audit it', async () => {
     const { alice, bob, mallory, admin, docId } = await seedUsersAndAgents();
 
     // Alice grants Bob 'download'
@@ -778,22 +778,31 @@ describe('G4 OwnersOnly', () => {
     const docsBeforeAdmin = (await pool.query('SELECT * FROM documents')).rows;
     expect(docsBeforeAdmin.find((d) => d.id === docId).deleted_at).toBeNull();
 
-    // Admin CAN share, revoke, and delete Alice's document
+    // Audit-only admin CANNOT view, download, share, revoke, or delete Alice's unshared document (404),
+    // but CAN audit it via /documents/:id/audit and global /api/audit.
+    expect((await admin.get(`/api/documents/${docId}`)).status).toBe(404);
+    expect((await admin.get(`/api/documents/${docId}/view`)).status).toBe(404);
+    expect((await admin.get(`/api/documents/${docId}/download`)).status).toBe(404);
+
     const adminShare = await admin
       .post(`/api/documents/${docId}/shares`)
       .set('X-CSRF-Token', await getCsrf(admin))
       .send({ usernameOrEmail: 'mallory', permission: 'view' });
-    expect(adminShare.status).toBe(201);
-
-    const adminRevoke = await admin
-      .delete(`/api/documents/${docId}/shares/${adminShare.body.id}`)
-      .set('X-CSRF-Token', await getCsrf(admin));
-    expect(adminRevoke.status).toBe(200);
+    expect(adminShare.status).toBe(404);
 
     const adminDelete = await admin
       .delete(`/api/documents/${docId}`)
       .set('X-CSRF-Token', await getCsrf(admin));
-    expect(adminDelete.status).toBe(200);
+    expect(adminDelete.status).toBe(404);
+
+    const adminAudit = await admin.get(`/api/documents/${docId}/audit`);
+    expect(adminAudit.status).toBe(200);
+
+    // Alice (owner) retains delete control over her own document.
+    const ownerDelete = await alice
+      .delete(`/api/documents/${docId}`)
+      .set('X-CSRF-Token', await getCsrf(alice));
+    expect(ownerDelete.status).toBe(200);
 
     expect((await alice.get(`/api/documents/${docId}`)).status).toBe(404);
   });

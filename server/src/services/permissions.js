@@ -29,7 +29,8 @@ export class ForbiddenError extends Error {
  * - Rule 3: Missing/deleted document, malformed UUID, unauthenticated caller, or no active
  *   share throws NotFoundError (404) so attackers cannot enumerate document IDs.
  *   View-only share asking to download throws ForbiddenError (403).
- * - Rule 4: Only owner or role='admin' can share, revoke, delete, or read_audit.
+ * - Rule 4: Only owner can share, revoke, or delete their document; owner or role='admin' can read_audit.
+ *   Non-owner admins have audit-only oversight and cannot view/download/share/revoke/delete other users' files unless explicitly shared.
  */
 export async function authorize(user, documentId, action, client = getPool()) {
   if (!ACTIONS.includes(action)) {
@@ -59,9 +60,15 @@ export async function authorize(user, documentId, action, client = getPool()) {
 
   const doc = docResult.rows[0];
 
-  // Owner and admin have full access to all 6 document actions.
-  if (user.role === 'admin' || doc.owner_id === user.id) {
+  // Owner has full access to all 6 document actions.
+  if (doc.owner_id === user.id) {
     return { doc, permission: 'owner' };
+  }
+
+  // Audit-only admin oversight: admins can read any active document's audit trail,
+  // while content access and mutations remain strictly limited to owners or explicit share recipients.
+  if (user.role === 'admin' && action === 'read_audit') {
+    return { doc, permission: 'admin' };
   }
 
   // Check for an active (non-revoked) share for this user.

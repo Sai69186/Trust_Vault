@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
 import { withTransaction } from '../db.js';
@@ -7,15 +6,12 @@ import { writeAudit } from '../services/audit.js';
 import { signAuthToken } from '../services/token.js';
 import {
   countRecentLoginFailures,
-  createAdminSignupUser,
   createUser,
   findUserByUsername,
   recordLoginAttempt,
   verifyPassword,
 } from '../services/users.js';
 
-// Note: Intentionally NOT .strict() — extra fields like `role` sent by a client
-// are stripped by Zod and ignored; createUser never inserts a `role` column.
 const signupSchema = z.object({
   username: z
     .string()
@@ -29,18 +25,8 @@ const signupSchema = z.object({
     .string()
     .min(10, 'Password must be at least 10 characters')
     .max(72, 'Password must be at most 72 characters'),
-  accountType: z.enum(['user', 'admin']).optional(),
-  adminInviteCode: z.string().max(128).optional(),
+  role: z.enum(['user', 'admin']).default('user'),
 });
-
-function verifyAdminInviteCode(provided, configured) {
-  if (typeof configured !== 'string' || !configured || typeof provided !== 'string' || !provided) {
-    return false;
-  }
-  const providedDigest = crypto.createHash('sha256').update(provided.trim()).digest();
-  const expectedDigest = crypto.createHash('sha256').update(configured.trim()).digest();
-  return crypto.timingSafeEqual(providedDigest, expectedDigest);
-}
 
 const loginSchema = z.object({
   username: z.string().trim().min(1, 'Username is required').max(30),
@@ -71,33 +57,13 @@ function destroySession(req) {
 export function createAuthRouter({ pool, config, requireAuth }) {
   const router = express.Router();
 
-  // Public registration: creates role='user' by default; creating role='admin' via
-  // accountType='admin' strictly requires a matching server-configured ADMIN_INVITE_CODE.
+  // Public registration: defaults to role='user' and allows selecting 'user' or 'admin'.
   router.post('/signup', async (req, res) => {
     const input = signupSchema.parse(req.body ?? {});
-    const wantsAdmin = input.accountType === 'admin';
-
-    if (wantsAdmin && !verifyAdminInviteCode(input.adminInviteCode, config.adminInviteCode)) {
-      return res.status(403).json({
-        error: config.adminInviteCode
-          ? 'Invalid admin invite code'
-          : 'Admin signup is disabled; set ADMIN_INVITE_CODE on the server',
-      });
-    }
 
     const user = await withTransaction(async (client) => {
-      if (wantsAdmin) {
-        return createAdminSignupUser(client, {
-          username: input.username,
-          email: input.email,
-          password: input.password,
-          bcryptRounds: config.bcryptRounds,
-        });
-      }
       return createUser(client, {
-        username: input.username,
-        email: input.email,
-        password: input.password,
+        ...input,
         bcryptRounds: config.bcryptRounds,
       });
     }, pool);

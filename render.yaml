@@ -15,7 +15,7 @@ services:
     # On paid Render plans, move migrations to `preDeployCommand: npm --prefix server run migrate`
     # and set `startCommand: node server/src/server.js`.
     # On the free plan (where preDeployCommand is unavailable), run idempotent migrations before boot:
-    startCommand: npm --prefix server run migrate && node server/scripts/create-admin.js --if-configured && node server/src/server.js
+    startCommand: npm --prefix server run migrate && node server/src/server.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -30,11 +30,3 @@ services:
         fromDatabase:
           name: trustvault-db
           property: connectionString
-      - key: ADMIN_USERNAME
-        sync: false
-      - key: ADMIN_EMAIL
-        sync: false
-      - key: ADMIN_PASSWORD
-        sync: false
-      - key: ADMIN_INVITE_CODE
-        sync: false
