@@ -4,6 +4,7 @@ import { withTransaction } from '../db.js';
 import { loadDocument } from '../middleware/loadDocument.js';
 import {
   listAdminAuditLogs,
+  listAdminSharedDocumentsAudit,
   listDocumentAuditLogs,
   listMyDocumentAuditLogs,
   verifyChain,
@@ -93,6 +94,13 @@ export function createAuditRouter({ pool, requireAuth }) {
   router.get('/audit/verify', requireAuth, requireAdmin404('verify_audit'), async (req, res) => {
     const result = await verifyChain(pool);
     return res.json(result);
+  });
+
+  // Admin-only overview of all documents shared across all members.
+  router.get('/audit/shares', requireAuth, requireAdmin404('read_all_shares'), async (req, res) => {
+    const { page } = pageQuerySchema.parse(req.query);
+    const shares = await listAdminSharedDocumentsAudit(pool, { page });
+    return res.json({ shares, page, per_page: 50 });
   });
 
   // Admin-only global audit log with parameterized action & username filters.

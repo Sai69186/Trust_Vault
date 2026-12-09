@@ -240,6 +240,30 @@ function createAuditRoutesMockPool() {
 
       return { rows };
     }
+    if (sql.includes('FROM shares s') && sql.includes('JOIN users ou')) {
+      const [limit, offset] = params;
+      const rows = shares
+        .slice()
+        .sort((a, b) => b.created_at - a.created_at)
+        .slice(offset, offset + limit)
+        .map((s) => {
+          const doc = documents.find((d) => d.id === s.document_id);
+          return {
+            id: s.id,
+            document_id: s.document_id,
+            document_title: doc?.title ?? 'Document',
+            document_deleted: Boolean(doc?.deleted_at),
+            owner_username: users.get(doc?.owner_id)?.username ?? null,
+            shared_with_username: users.get(s.user_id)?.username ?? null,
+            shared_with_email: users.get(s.user_id)?.email ?? null,
+            granted_by_username: users.get(s.granted_by)?.username ?? null,
+            permission: s.permission,
+            created_at: s.created_at,
+            revoked_at: s.revoked_at,
+          };
+        });
+      return { rows };
+    }
 
     throw new Error(`Unexpected SQL in auditRoutes mock pool: ${sql}`);
   }
@@ -387,10 +411,64 @@ describe('Read-only audit routes', () => {
     expect(bobMine.body.logs).toEqual([]);
   });
 
+  it('GET /api/audit/shares lets admin audit all documents shared across members, and blocks non-admins with 404', async () => {
+    const { alice, bob, charlie, admin, docId } = await setupAuditEnv();
+
+    // Charlie uploads a second document and shares view-only with Alice
+    const secondUpload = await charlie.agent
+      .post('/api/documents')
+      .set('X-CSRF-Token', charlie.csrfToken)
+      .field('title', 'Charlie Shared Plan')
+      .attach('file', Buffer.from('Plan details', 'utf8'), {
+        filename: 'plan.txt',
+        contentType: 'text/plain',
+      });
+    const charlieDocId = secondUpload.body.document.id;
+
+    await charlie.agent
+      .post(`/api/documents/${charlieDocId}/shares`)
+      .set('X-CSRF-Token', charlie.csrfToken)
+      .send({ usernameOrEmail: 'alice', permission: 'view' });
+
+    // Non-admins receive 404 on /api/audit/shares
+    expect((await alice.agent.get('/api/audit/shares')).status).toBe(404);
+    expect((await bob.agent.get('/api/audit/shares')).status).toBe(404);
+
+    // Admin sees shared documents across ALL members (both Alice->Bob and Charlie->Alice)
+    const adminShares = await admin.agent.get('/api/audit/shares?page=1');
+    expect(adminShares.status).toBe(200);
+    expect(adminShares.body.shares).toHaveLength(2);
+    expect(adminShares.body.shares).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          document_id: docId,
+          document_title: 'Audit Target Doc',
+          owner_username: 'alice',
+          shared_with_username: 'bob',
+          permission: 'download',
+          document_deleted: false,
+        }),
+        expect.objectContaining({
+          document_id: charlieDocId,
+          document_title: 'Charlie Shared Plan',
+          owner_username: 'charlie',
+          shared_with_username: 'alice',
+          permission: 'view',
+          document_deleted: false,
+        }),
+      ])
+    );
+
+    // Admin can audit either member's shared document audit trail, while Alice cannot audit Charlie's doc
+    expect((await admin.agent.get(`/api/documents/${charlieDocId}/audit`)).status).toBe(200);
+    expect((await alice.agent.get(`/api/documents/${charlieDocId}/audit`)).status).toBe(403);
+  });
+
   it('POST/PUT/PATCH/DELETE on audit URLs are refused with 404', async () => {
     const { admin, docId } = await setupAuditEnv();
     const auditUrls = [
       '/api/audit',
+      '/api/audit/shares',
       '/api/audit/verify',
       '/api/audit/mine',
       `/api/documents/${docId}/audit`,

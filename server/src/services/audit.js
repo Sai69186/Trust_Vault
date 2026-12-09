@@ -319,3 +319,46 @@ export async function listAdminAuditLogs(
 
   return result.rows.map(formatAuditRow);
 }
+
+/**
+ * Admin-only query listing all share grants across all members and documents, newest first.
+ */
+export async function listAdminSharedDocumentsAudit(client, { page = 1 } = {}) {
+  const offset = (page - 1) * AUDIT_PER_PAGE;
+  const result = await client.query(
+    `SELECT
+       s.id,
+       s.document_id,
+       d.title AS document_title,
+       (d.deleted_at IS NOT NULL) AS document_deleted,
+       ou.username AS owner_username,
+       tu.username AS shared_with_username,
+       tu.email AS shared_with_email,
+       gu.username AS granted_by_username,
+       s.permission,
+       s.created_at,
+       s.revoked_at
+     FROM shares s
+     JOIN documents d ON d.id = s.document_id
+     JOIN users ou ON ou.id = d.owner_id
+     JOIN users tu ON tu.id = s.user_id
+     JOIN users gu ON gu.id = s.granted_by
+     ORDER BY s.created_at DESC, s.id DESC
+     LIMIT $1 OFFSET $2`,
+    [AUDIT_PER_PAGE, offset]
+  );
+
+  return result.rows.map((row) => ({
+    id: row.id,
+    document_id: row.document_id,
+    document_title: row.document_title,
+    document_deleted: Boolean(row.document_deleted),
+    owner_username: row.owner_username,
+    shared_with_username: row.shared_with_username,
+    shared_with_email: row.shared_with_email,
+    granted_by_username: row.granted_by_username,
+    permission: row.permission,
+    created_at: new Date(row.created_at).toISOString(),
+    revoked_at: row.revoked_at ? new Date(row.revoked_at).toISOString() : null,
+  }));
+}

@@ -9,6 +9,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.jsx';
+import { AdminAudit } from './AdminAudit.jsx';
 import { DocumentDetails } from './DocumentDetails.jsx';
 import { Login } from './Login.jsx';
 import { MyDocuments } from './MyDocuments.jsx';
@@ -496,5 +497,70 @@ describe('Lists UX (empty states & permission badges)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Ledger' }));
     expect(screen.getByRole('table')).toBeInTheDocument();
+  });
+});
+
+describe('AdminAudit UX', () => {
+  it('shows global audit events and all documents shared across members', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).startsWith('/api/audit/shares')) {
+        return jsonResponse({
+          shares: [
+            {
+              id: 's-1',
+              document_id: 'd-1',
+              document_title: 'Q4 Budget.pdf',
+              document_deleted: false,
+              owner_username: 'alice',
+              shared_with_username: 'bob',
+              shared_with_email: 'bob@example.com',
+              granted_by_username: 'alice',
+              permission: 'download',
+              created_at: '2026-01-03T00:00:00.000Z',
+              revoked_at: null,
+            },
+          ],
+          page: 1,
+          per_page: 50,
+        });
+      }
+      if (String(url).startsWith('/api/audit?')) {
+        return jsonResponse({
+          logs: [
+            {
+              id: 10,
+              occurred_at: '2026-01-03T00:00:00.000Z',
+              actor_username: 'alice',
+              action: 'share',
+              document_id: 'd-1',
+              document_title: 'Q4 Budget.pdf',
+              target_username: 'bob',
+              ip: '127.0.0.1',
+              details: { permission: 'download' },
+            },
+          ],
+          page: 1,
+          per_page: 50,
+        });
+      }
+      return jsonResponse({ error: 'Unexpected' }, 500);
+    });
+
+    render(
+      <MemoryRouter>
+        <AdminAudit />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Q4 Budget.pdf')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Shared Across Members/i }));
+
+    expect(await screen.findByText('bob')).toBeInTheDocument();
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Audit' })).toHaveAttribute(
+      'href',
+      '/documents/d-1/audit'
+    );
   });
 });
