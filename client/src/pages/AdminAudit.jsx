@@ -51,7 +51,7 @@ export function AdminAudit() {
       setPerPage(data.per_page || 50);
     } catch (err) {
       if (err.status === 401) {
-        navigate('/login', { replace: true });
+        navigate('/admin/login', { replace: true });
         return;
       }
       if (err.status === 403 || err.status === 404) {
@@ -92,7 +92,7 @@ export function AdminAudit() {
       setVerifyResult(res);
     } catch (err) {
       if (err.status === 401) {
-        navigate('/login', { replace: true });
+        navigate('/admin/login', { replace: true });
         return;
       }
       setError(err.message);
