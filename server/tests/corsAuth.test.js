@@ -20,6 +20,13 @@ function createAuthCorsMockPool() {
     if (sql.trim() === 'SELECT $1::inet AS ip') {
       return { rows: [{ ip: params[0] }] };
     }
+    if (sql.includes('SELECT s.sess, u.id, u.username, u.role')) {
+      const row = sessions.get(params[0]);
+      const u = users.find((x) => x.id === params[1]);
+      return {
+        rows: row && u ? [{ sess: row.sess, id: u.id, username: u.username, role: u.role }] : [],
+      };
+    }
     if (sql.includes('SELECT sess FROM')) {
       const row = sessions.get(params[0]);
       return { rows: row ? [{ sess: row.sess }] : [] };

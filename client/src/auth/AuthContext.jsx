@@ -3,6 +3,7 @@ import {
   apiFetch,
   clearAuthToken,
   clearCsrfToken,
+  prefetchCsrfToken,
   setAuthToken,
   setUnauthorizedHandler,
 } from '../api.js';
@@ -34,10 +35,18 @@ export function AuthProvider({ children }) {
       try {
         const data = await apiFetch('/api/auth/session');
         if (active) {
-          setUser(data?.user ?? null);
+          if (data?.user) {
+            setAuthToken(data.token ?? null);
+            setUser(data.user);
+          } else {
+            setAuthToken(null);
+            setUser(null);
+            prefetchCsrfToken();
+          }
         }
       } catch {
         if (active) {
+          setAuthToken(null);
           setUser(null);
         }
       } finally {
@@ -86,14 +95,20 @@ export function AuthProvider({ children }) {
   async function signup({ username, email, password, role = 'user' }) {
     const created = await apiFetch('/api/auth/signup', {
       method: 'POST',
-      body: { username, email, password, role },
+      body: { username, email, password, role, autoLogin: true },
     });
     if (role && created?.user?.role && created.user.role !== role) {
       throw new Error(
         `Requested "${role}" account, but the server created "${created.user.role}". Please ensure the backend server is up to date.`
       );
     }
-    // Sign the newly created user in so a fresh regenerated session cookie is issued.
+    if (created?.token) {
+      clearCsrfToken();
+      setAuthToken(created.token);
+      setUser(created.user);
+      return created.user;
+    }
+    // Fallback for test mocks or callers that omit token on signup.
     return login({ username, password, requiredRole: role === 'admin' ? 'admin' : undefined });
   }
 

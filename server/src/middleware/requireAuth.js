@@ -35,20 +35,26 @@ export function createLoadUser(pool, config = null) {
     if (bearerToken && config?.sessionSecret) {
       const decoded = verifyAuthToken(bearerToken, config.sessionSecret);
       if (decoded) {
-        const sessResult = await pool.query('SELECT sess FROM session WHERE sid = $1', [
-          decoded.sid,
-        ]);
-        const sessRow = sessResult.rows[0]?.sess;
-        const parsedSess = typeof sessRow === 'string' ? JSON.parse(sessRow) : sessRow;
+        const authResult = await pool.query(
+          `SELECT s.sess, u.id, u.username, u.role
+           FROM session s
+           JOIN users u ON u.id = $2
+           WHERE s.sid = $1`,
+          [decoded.sid, decoded.sub]
+        );
+        const row = authResult.rows[0];
+        const parsedSess = typeof row?.sess === 'string' ? JSON.parse(row.sess) : row?.sess;
 
-        if (parsedSess && parsedSess.userId === decoded.sub && !isSessionExpired(parsedSess)) {
-          const user = await findUserById(pool, decoded.sub);
-          if (user) {
-            req.user = user;
-            req.authMethod = 'bearer';
-            req.authSessionId = decoded.sid;
-            return next();
-          }
+        if (
+          row &&
+          parsedSess &&
+          parsedSess.userId === decoded.sub &&
+          !isSessionExpired(parsedSess)
+        ) {
+          req.user = { id: row.id, username: row.username, role: row.role };
+          req.authMethod = 'bearer';
+          req.authSessionId = decoded.sid;
+          return next();
         }
       }
       // If an invalid/revoked Bearer token was explicitly sent, do not silently fall back to cookies.

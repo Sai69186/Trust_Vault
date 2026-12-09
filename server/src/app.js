@@ -67,25 +67,38 @@ export function createApp(options = {}) {
   app.use(express.json({ limit: '100kb' }));
 
   // Store sessions in PostgreSQL; authenticate via httpOnly cookie and/or session-bound Bearer JWT.
-  app.use(
-    session({
-      name: 'tv.sid',
-      store: new PgSession({
-        pool,
-        tableName: 'session',
-        createTableIfMissing: false,
-      }),
-      secret: config.sessionSecret,
-      resave: false,
-      saveUninitialized: false,
-      cookie: {
-        httpOnly: true,
-        sameSite: config.cookieSameSite,
-        secure: config.cookieSecure,
-        maxAge: 1000 * 60 * 60 * 8, // 8 hours
-      },
-    })
-  );
+  // Skip express-session DB reads on read/API endpoints when a Bearer JWT is already supplied.
+  const sessionMiddleware = session({
+    name: 'tv.sid',
+    store: new PgSession({
+      pool,
+      tableName: 'session',
+      createTableIfMissing: false,
+    }),
+    secret: config.sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      sameSite: config.cookieSameSite,
+      secure: config.cookieSecure,
+      maxAge: 1000 * 60 * 60 * 8, // 8 hours
+    },
+  });
+
+  app.use((req, res, next) => {
+    const authHeader = req.headers?.authorization;
+    const hasBearer = typeof authHeader === 'string' && /^Bearer\s+\S+$/i.test(authHeader);
+    if (
+      hasBearer &&
+      req.path !== '/api/auth/login' &&
+      req.path !== '/api/auth/logout' &&
+      req.path !== '/api/csrf-token'
+    ) {
+      return next();
+    }
+    return sessionMiddleware(req, res, next);
+  });
 
   // Align session cookie Secure/SameSite flags with request protocol and cross-site context.
   app.use((req, _res, next) => {

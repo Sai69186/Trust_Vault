@@ -26,6 +26,7 @@ const signupSchema = z.object({
     .min(10, 'Password must be at least 10 characters')
     .max(72, 'Password must be at most 72 characters'),
   role: z.enum(['user', 'admin']).default('user'),
+  autoLogin: z.boolean().optional(),
 });
 
 const loginSchema = z.object({
@@ -58,23 +59,55 @@ export function createAuthRouter({ pool, config, requireAuth }) {
   const router = express.Router();
 
   // Public registration: defaults to role='user' and allows selecting 'user' or 'admin'.
+  // When autoLogin=true (SPA), also initializes the authenticated session & JWT in the same round-trip.
   router.post('/signup', async (req, res) => {
     const input = signupSchema.parse(req.body ?? {});
+    const clientIp = req.ip || null;
 
     const user = await withTransaction(async (client) => {
-      return createUser(client, {
+      const created = await createUser(client, {
         ...input,
         bcryptRounds: config.bcryptRounds,
       });
+
+      if (input.autoLogin) {
+        await Promise.all([
+          recordLoginAttempt(client, {
+            username: created.username,
+            ip: clientIp,
+            succeeded: true,
+          }),
+          writeAudit(client, {
+            req,
+            actor: { id: created.id, username: created.username },
+            action: 'login',
+          }),
+        ]);
+      }
+
+      return created;
     }, pool);
 
-    return res.status(201).json({
-      user: {
-        id: user.id,
-        username: user.username,
-        role: user.role,
-      },
-    });
+    const safeUser = {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+    };
+
+    if (input.autoLogin && req.session) {
+      await regenerateSession(req);
+      req.session.userId = safeUser.id;
+      await saveSession(req);
+
+      const token = signAuthToken(
+        { userId: safeUser.id, sessionId: req.sessionID },
+        config.sessionSecret
+      );
+
+      return res.status(201).json({ user: safeUser, token });
+    }
+
+    return res.status(201).json({ user: safeUser });
   });
 
   // Login with DB-backed rate limiting (5 failures per username or IP in 15 minutes)
@@ -84,65 +117,73 @@ export function createAuthRouter({ pool, config, requireAuth }) {
     const clientIp = req.ip || null;
 
     const outcome = await withTransaction(async (client) => {
-      const recentFailures = await countRecentLoginFailures(client, {
-        username: input.username,
-        ip: clientIp,
-      });
-
-      if (recentFailures >= 5) {
-        await recordLoginAttempt(client, {
+      const [recentFailures, found] = await Promise.all([
+        countRecentLoginFailures(client, {
           username: input.username,
           ip: clientIp,
-          succeeded: false,
-        });
-        await writeAudit(client, {
-          req,
-          actor: null,
-          action: 'login_failed',
-          details: {
-            username_attempted: input.username,
-            reason: 'rate_limited',
-          },
-        });
+        }),
+        findUserByUsername(client, input.username),
+      ]);
+
+      if (recentFailures >= 5) {
+        await Promise.all([
+          recordLoginAttempt(client, {
+            username: input.username,
+            ip: clientIp,
+            succeeded: false,
+          }),
+          writeAudit(client, {
+            req,
+            actor: null,
+            action: 'login_failed',
+            details: {
+              username_attempted: input.username,
+              reason: 'rate_limited',
+            },
+          }),
+        ]);
         return {
           status: 429,
           body: { error: 'Too many login attempts. Please try again later.' },
         };
       }
 
-      const found = await findUserByUsername(client, input.username);
       const valid = await verifyPassword(input.password, found?.password_hash ?? null);
 
       if (!found || !valid) {
-        await recordLoginAttempt(client, {
-          username: input.username,
-          ip: clientIp,
-          succeeded: false,
-        });
-        await writeAudit(client, {
-          req,
-          actor: found ? { id: found.id, username: found.username } : null,
-          action: 'login_failed',
-          details: {
-            username_attempted: input.username,
-          },
-        });
+        await Promise.all([
+          recordLoginAttempt(client, {
+            username: input.username,
+            ip: clientIp,
+            succeeded: false,
+          }),
+          writeAudit(client, {
+            req,
+            actor: found ? { id: found.id, username: found.username } : null,
+            action: 'login_failed',
+            details: {
+              username_attempted: input.username,
+            },
+          }),
+        ]);
         return {
           status: 401,
           body: { error: 'Invalid username or password' },
         };
       }
 
-      await recordLoginAttempt(client, {
-        username: found.username,
-        ip: clientIp,
-        succeeded: true,
-      });
-      await writeAudit(client, {
-        req,
-        actor: { id: found.id, username: found.username },
-        action: 'login',
-      });
+      await Promise.all([
+        recordLoginAttempt(client, {
+          username: found.username,
+          ip: clientIp,
+          succeeded: true,
+        }),
+        writeAudit(client, {
+          req,
+          actor: { id: found.id, username: found.username },
+          action: 'login',
+        }),
+      ]);
 
       return {
         status: 200,
@@ -199,7 +240,14 @@ export function createAuthRouter({ pool, config, requireAuth }) {
   // Public session probe used by the SPA on initial load so logged-out page views
   // do not trigger browser 401 console errors while /api/auth/me remains strictly 401.
   router.get('/session', (req, res) => {
-    return res.json({ user: req.user ?? null });
+    if (!req.user) {
+      return res.json({ user: null });
+    }
+    const token =
+      req.authSessionId && config.sessionSecret
+        ? signAuthToken({ userId: req.user.id, sessionId: req.authSessionId }, config.sessionSecret)
+        : null;
+    return res.json({ user: req.user, token });
   });
 
   return router;

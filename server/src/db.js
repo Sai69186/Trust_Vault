@@ -12,6 +12,11 @@ export function createPool(cfg = loadConfig()) {
   return new Pool({
     connectionString: cfg.databaseUrl,
     ssl: !sslDisabled && cfg.isProduction ? { rejectUnauthorized: false } : false,
+    max: 15,
+    idleTimeoutMillis: 60000,
+    connectionTimeoutMillis: 15000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000,
   });
 }
 

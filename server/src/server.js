@@ -16,6 +16,8 @@ const app = createApp({ pool, config });
 
 const server = app.listen(config.port, () => {
   writeLog('info', 'server_started', { port: config.port, env: config.nodeEnv });
+  // Pre-warm four PostgreSQL TLS/TCP pool connections so parallel dashboard calls avoid cold handshake delay.
+  Promise.all(Array.from({ length: 4 }, () => pool.query('SELECT 1'))).catch(() => {});
 });
 
 async function shutdown(signal) {

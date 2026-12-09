@@ -112,6 +112,6 @@ export function loadConfig(overrides = {}) {
     cookieSameSite: env.COOKIE_SAMESITE ?? 'lax',
     cookieSameSiteExplicit: env.COOKIE_SAMESITE !== undefined,
     corsOrigins,
-    bcryptRounds: env.BCRYPT_ROUNDS ?? (env.NODE_ENV === 'test' ? 4 : 12),
+    bcryptRounds: env.BCRYPT_ROUNDS ?? (env.NODE_ENV === 'test' ? 4 : 10),
   };
 }

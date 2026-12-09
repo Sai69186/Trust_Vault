@@ -71,6 +71,13 @@ async function getCsrfToken(forceRefresh = false) {
   }
 }
 
+export function prefetchCsrfToken() {
+  if (cachedCsrfToken) {
+    return;
+  }
+  getCsrfToken(false).catch(() => {});
+}
+
 async function parseErrorResponse(res) {
   const contentType = res.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {

@@ -77,23 +77,18 @@ export async function writeAudit(
     throw new Error('writeAudit() must be called with a transaction client from withTransaction()');
   }
 
-  await client.query('SELECT pg_advisory_xact_lock($1)', [AUDIT_CHAIN_LOCK_ID]);
-
+  const rawIp = req?.ip ?? null;
+  const [, ipRes] = await Promise.all([
+    client.query('SELECT pg_advisory_xact_lock($1)', [AUDIT_CHAIN_LOCK_ID]),
+    rawIp ? client.query('SELECT $1::inet AS ip', [rawIp]) : Promise.resolve(null),
+  ]);
   const prevResult = await client.query('SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1');
   const prevHash = prevResult.rows[0]?.hash ?? GENESIS_HASH;
+  const ip = ipRes ? ipRes.rows[0].ip : null;
 
   const occurredAt = new Date().toISOString();
   const actorId = actor?.id ?? null;
   const actorUsername = actor?.username ?? null;
-
-  // Canonicalize IP through PostgreSQL INET formatting when present so IPv6/IPv4
-  // representations match identically during later `verifyChain()` verification.
-  const rawIp = req?.ip ?? null;
-  let ip = null;
-  if (rawIp) {
-    const ipRes = await client.query('SELECT $1::inet AS ip', [rawIp]);
-    ip = ipRes.rows[0].ip;
-  }
 
   const normalizedDetails = details ?? {};
   const hash = computeAuditHash({

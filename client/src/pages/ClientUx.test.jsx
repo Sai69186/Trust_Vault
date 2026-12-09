@@ -257,6 +257,7 @@ describe('Signup UX', () => {
           email: 'alice@example.com',
           password: 'StrongPass123!',
           role: 'user',
+          autoLogin: true,
         }),
       })
     );
@@ -315,6 +316,7 @@ describe('Signup UX', () => {
           email: 'auditor@example.com',
           password: 'StrongPass123!',
           role: 'admin',
+          autoLogin: true,
         }),
       })
     );
