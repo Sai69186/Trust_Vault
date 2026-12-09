@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiUpload } from '../api.js';
-import { FileDocIcon } from '../components/Icons.jsx';
 import { FileUploadDropzone } from '../components/FileUploadDropzone.jsx';
 import { StatusMessage } from '../components/UiFeedback.jsx';
 import { UploadButtonContent } from '../components/UploadButton.jsx';
 import { WaveInput } from '../components/WaveInput.jsx';
-import { formatFileSize } from '../utils/format.js';
+import { formatFileSize, getFileBadgeInfo } from '../utils/format.js';
 
 const ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.txt', '.docx'];
 const MAX_CLIENT_BYTES = 10 * 1024 * 1024;
@@ -102,99 +101,104 @@ export function Upload() {
 
   return (
     <>
-      <div className="page-header">
+      <header className="workbench-header">
         <div>
-          <h1 className="page-title">Upload Document</h1>
-          <p className="page-subtitle">
-            Validated server-side by extension and magic bytes; private to you until shared.
-          </p>
+          <h1 className="workbench-header-title">Upload Document</h1>
         </div>
-        <Link to="/documents" className="btn btn-secondary">
-          Back to My documents
-        </Link>
-      </div>
+        <div className="workbench-header-right">
+          <Link to="/documents" className="btn btn-secondary">
+            Back to My documents
+          </Link>
+        </div>
+      </header>
 
-      <section className="card">
-        <StatusMessage type="error" message={error} onDismiss={() => setError('')} />
+      <div className="upload-single-wrap">
+        <section className="card">
+          <StatusMessage type="error" message={error} onDismiss={() => setError('')} />
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="form-group">
-            <WaveInput
-              id="upload-title"
-              label="Title (optional)"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={200}
-              aria-describedby="upload-title-hint"
-            />
-            <span id="upload-title-hint" className="field-hint">
-              Defaults to the uploaded filename if left blank.
-            </span>
-          </div>
-
-          <div className="form-group">
-            <div className="file-dropzone-head">
-              <div>
-                <span className="file-dropzone-title">Document file</span>
-                <div className="format-pills" aria-hidden="true">
-                  {ALLOWED_EXTENSIONS.map((ext) => (
-                    <span key={ext} className="format-pill">
-                      {ext}
-                    </span>
-                  ))}
-                  <span className="format-pill">Max 10 MB</span>
-                </div>
-              </div>
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="form-group">
+              <WaveInput
+                id="upload-title"
+                label="Title (optional)"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={200}
+                aria-describedby="upload-title-hint"
+              />
+              <span id="upload-title-hint" className="field-hint">
+                Defaults to filename if left blank.
+              </span>
             </div>
 
-            <FileUploadDropzone
-              inputRef={fileInputRef}
-              id="upload-file"
-              accept=".pdf,.png,.jpg,.jpeg,.txt,.docx"
-              describedBy="upload-file-hint"
-              invalid={Boolean(error && !file)}
-              required
-              dragging={dragging}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={handleDrop}
-              onChange={handleFileChange}
-            />
-
-            <span id="upload-file-hint" className="field-hint">
-              Stored in PostgreSQL BYTEA with SHA-256 checksum; never served from disk.
-            </span>
-
-            {file && (
-              <div className="file-selected-row">
-                <div className="file-selected-pill">
-                  <FileDocIcon size={15} />
-                  <span>
-                    {file.name} ({formatFileSize(file.size)})
-                  </span>
+            <div className="form-group">
+              <div className="file-dropzone-head">
+                <div>
+                  <span className="file-dropzone-title">Document file</span>
+                  <div className="format-pills" aria-hidden="true">
+                    {ALLOWED_EXTENSIONS.map((ext) => (
+                      <span key={ext} className="format-pill">
+                        {ext}
+                      </span>
+                    ))}
+                    <span className="format-pill">Max 10 MB</span>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  aria-label="Clear selected file"
-                  onClick={clearSelectedFile}
-                >
-                  Remove
-                </button>
               </div>
-            )}
-          </div>
 
-          <div className="actions-bar">
-            <button type="submit" className="tv-upload-btn" disabled={submitting}>
-              <UploadButtonContent label={submitting ? 'Uploading...' : 'Upload'} />
-            </button>
-          </div>
-        </form>
-      </section>
+              <FileUploadDropzone
+                inputRef={fileInputRef}
+                id="upload-file"
+                accept=".pdf,.png,.jpg,.jpeg,.txt,.docx"
+                describedBy="upload-file-hint"
+                invalid={Boolean(error && !file)}
+                required
+                dragging={dragging}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={handleDrop}
+                onChange={handleFileChange}
+              />
+
+              <span id="upload-file-hint" className="field-hint">
+                Private by default until you share it.
+              </span>
+
+              {file && (
+                <div className="file-selected-card">
+                  <div className="file-selected-meta">
+                    <span
+                      className={`file-type-chip file-type-chip--${getFileBadgeInfo(file.type, file.name).tone}`}
+                    >
+                      {getFileBadgeInfo(file.type, file.name).label}
+                    </span>
+                    <span>
+                      {file.name} ({formatFileSize(file.size)})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    aria-label="Clear selected file"
+                    onClick={clearSelectedFile}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="actions-bar">
+              <button type="submit" className="tv-upload-btn" disabled={submitting}>
+                <UploadButtonContent label={submitting ? 'Uploading...' : 'Upload'} />
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
     </>
   );
 }

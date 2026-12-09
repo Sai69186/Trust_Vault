@@ -5,7 +5,6 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const serverDir = path.resolve(__dirname, '..');
 const serverEnvPath = path.resolve(__dirname, '../.env');
 const rootEnvPath = path.resolve(__dirname, '../../.env');
 
@@ -54,15 +53,6 @@ const envSchema = z.object({
   CORS_ORIGINS: z.union([z.string(), z.array(z.string())]).optional(),
   CLIENT_URL: z.string().optional(),
   RENDER_EXTERNAL_URL: z.string().optional(),
-  APP_BASE_URL: z.string().optional(),
-  AUDIT_CHECKPOINT_PATH: z.string().optional(),
-  CLAMAV_HOST: z.string().optional(),
-  CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASS: z.string().optional(),
-  SMTP_FROM: z.string().optional(),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).optional(),
 });
 
@@ -86,15 +76,6 @@ export function loadConfig(overrides = {}) {
     CORS_ORIGINS: overrides.corsOrigins ?? process.env.CORS_ORIGINS,
     CLIENT_URL: overrides.clientUrl ?? process.env.CLIENT_URL,
     RENDER_EXTERNAL_URL: overrides.renderExternalUrl ?? process.env.RENDER_EXTERNAL_URL,
-    APP_BASE_URL: overrides.appBaseUrl ?? process.env.APP_BASE_URL,
-    AUDIT_CHECKPOINT_PATH: overrides.auditCheckpointPath ?? process.env.AUDIT_CHECKPOINT_PATH,
-    CLAMAV_HOST: overrides.clamavHost ?? process.env.CLAMAV_HOST,
-    CLAMAV_PORT: overrides.clamavPort ?? process.env.CLAMAV_PORT,
-    SMTP_HOST: overrides.smtpHost ?? process.env.SMTP_HOST,
-    SMTP_PORT: overrides.smtpPort ?? process.env.SMTP_PORT,
-    SMTP_USER: overrides.smtpUser ?? process.env.SMTP_USER,
-    SMTP_PASS: overrides.smtpPass ?? process.env.SMTP_PASS,
-    SMTP_FROM: overrides.smtpFrom ?? process.env.SMTP_FROM,
     BCRYPT_ROUNDS: overrides.bcryptRounds ?? process.env.BCRYPT_ROUNDS,
   };
 
@@ -118,20 +99,6 @@ export function loadConfig(overrides = {}) {
     ])
   );
 
-  const defaultCheckpointPath =
-    env.NODE_ENV === 'test' ? null : path.resolve(serverDir, '.audit-checkpoints.ndjson');
-  const auditCheckpointPath =
-    env.AUDIT_CHECKPOINT_PATH === 'disabled'
-      ? null
-      : (env.AUDIT_CHECKPOINT_PATH ?? defaultCheckpointPath);
-
-  const appBaseUrl = (
-    env.APP_BASE_URL ||
-    env.CLIENT_URL ||
-    env.RENDER_EXTERNAL_URL ||
-    'http://localhost:5173'
-  ).replace(/\/+$/, '');
-
   return {
     nodeEnv: env.NODE_ENV,
     isProduction,
@@ -145,19 +112,6 @@ export function loadConfig(overrides = {}) {
     cookieSameSite: env.COOKIE_SAMESITE ?? 'lax',
     cookieSameSiteExplicit: env.COOKIE_SAMESITE !== undefined,
     corsOrigins,
-    appBaseUrl,
-    auditCheckpointPath,
-    clamAv: {
-      host: env.CLAMAV_HOST || null,
-      port: env.CLAMAV_PORT,
-    },
-    smtp: {
-      host: env.SMTP_HOST || null,
-      port: env.SMTP_PORT,
-      user: env.SMTP_USER || null,
-      pass: env.SMTP_PASS || null,
-      from: env.SMTP_FROM || 'no-reply@trustvault.local',
-    },
     bcryptRounds: env.BCRYPT_ROUNDS ?? (env.NODE_ENV === 'test' ? 4 : 12),
   };
 }

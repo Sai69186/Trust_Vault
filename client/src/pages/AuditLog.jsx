@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch } from '../api.js';
 import { EmptyState, LoadingState, StatusMessage } from '../components/UiFeedback.jsx';
-import { formatLocalDateTime } from '../utils/format.js';
+import { formatAuditDetails, formatLocalDateTime } from '../utils/format.js';
 
 export function AuditLog() {
   const { id } = useParams();
@@ -82,17 +82,24 @@ export function AuditLog() {
 
   return (
     <>
-      <div className="page-header">
+      <header className="workbench-header">
         <div>
-          <h1 className="page-title">Document Audit Log</h1>
-          <p className="page-subtitle">
-            Append-only SHA-256 chained history of all accesses, shares, revocations, and denials.
-          </p>
+          <h1 className="workbench-header-title">Document Audit Log</h1>
         </div>
-        <Link to={`/documents/${encodeURIComponent(id)}`} className="btn btn-secondary">
-          Back to Details
-        </Link>
-      </div>
+        <div className="workbench-header-right">
+          <div className="wb-metric-strip">
+            <span className="wb-metric-pill">
+              Page <strong>{page}</strong>
+            </span>
+            <span className="wb-metric-pill">
+              Events <strong>{logs.length}</strong>
+            </span>
+          </div>
+          <Link to={`/documents/${encodeURIComponent(id)}`} className="btn btn-secondary">
+            Back to Details
+          </Link>
+        </div>
+      </header>
 
       <section className="card">
         <StatusMessage type="error" message={error} onDismiss={() => setError('')} />
@@ -103,7 +110,7 @@ export function AuditLog() {
           <EmptyState title="No audit entries on this page" />
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="ledger-table ledger-table--audit">
               <thead>
                 <tr>
                   <th>Time (Local)</th>
@@ -115,22 +122,42 @@ export function AuditLog() {
                 </tr>
               </thead>
               <tbody>
-                {logs.map((row) => (
-                  <tr key={row.id}>
-                    <td className="tabular">{formatLocalDateTime(row.occurred_at)}</td>
-                    <td>{row.actor_username || 'unknown'}</td>
-                    <td>
-                      <span className={`badge badge-action-${row.action}`}>{row.action}</span>
-                    </td>
-                    <td>{row.target_username || '—'}</td>
-                    <td className="mono">{row.ip || '—'}</td>
-                    <td className="mono">
-                      {row.details && Object.keys(row.details).length > 0
-                        ? JSON.stringify(row.details)
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
+                {logs.map((row) => {
+                  const detailItems = formatAuditDetails(row.details);
+                  return (
+                    <tr key={row.id}>
+                      <td className="tabular ledger-date-cell">
+                        {formatLocalDateTime(row.occurred_at)}
+                      </td>
+                      <td>
+                        <span className="owner-chip">
+                          <span className="owner-chip-avatar" aria-hidden="true">
+                            {(row.actor_username || '?').slice(0, 1)}
+                          </span>
+                          <span>{row.actor_username || 'unknown'}</span>
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`badge badge-action-${row.action}`}>{row.action}</span>
+                      </td>
+                      <td>{row.target_username || '—'}</td>
+                      <td className="mono">{row.ip || '—'}</td>
+                      <td>
+                        {detailItems.length > 0 ? (
+                          <div className="detail-chips" title={JSON.stringify(row.details)}>
+                            {detailItems.map((item) => (
+                              <span key={item.key} className="detail-chip">
+                                <strong>{item.key}:</strong> {item.value}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

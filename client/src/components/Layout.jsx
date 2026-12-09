@@ -3,7 +3,7 @@
  * MIT License, Copyright (c) vinodjangid07 (Vinod Jangid)
  */
 
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth.js';
 import { AuditCheckIcon, EyeIcon, FileDocIcon, ShieldLockIcon, UploadCloudIcon } from './Icons.jsx';
 import { NavMenu } from './NavMenu.jsx';
@@ -12,8 +12,8 @@ import '../styles/logoutButton.css';
 function UserPlusIcon() {
   return (
     <svg
-      width="22"
-      height="22"
+      width="16"
+      height="16"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -46,18 +46,18 @@ export function Layout() {
 
   const mainNavItems = user
     ? [
-        { to: '/documents', label: 'My documents', icon: <FileDocIcon size={22} /> },
-        { to: '/shared', label: 'Shared with me', icon: <EyeIcon size={22} /> },
-        { to: '/upload', label: 'Upload', icon: <UploadCloudIcon size={22} /> },
+        { to: '/documents', label: 'My documents', icon: <FileDocIcon size={16} /> },
+        { to: '/shared', label: 'Shared with me', icon: <EyeIcon size={16} /> },
+        { to: '/upload', label: 'Upload', icon: <UploadCloudIcon size={16} /> },
         // UX visibility only; the server enforces requireAdmin on /api/audit.
         ...(user.role === 'admin'
-          ? [{ to: '/admin/audit', label: 'Admin audit', icon: <AuditCheckIcon size={22} /> }]
+          ? [{ to: '/admin/audit', label: 'Admin audit', icon: <AuditCheckIcon size={16} /> }]
           : []),
       ]
     : [];
 
   const authNavItems = [
-    { to: '/login', label: 'Login', icon: <ShieldLockIcon size={22} /> },
+    { to: '/login', label: 'Login', icon: <ShieldLockIcon size={16} /> },
     { to: '/signup', label: 'Signup', icon: <UserPlusIcon /> },
   ];
 
@@ -77,10 +77,6 @@ export function Layout() {
               </span>
               <span className="brand-copy">
                 <span className="brand-title">TrustVault</span>
-                <span className="brand-tagline">
-                  <span className="brand-status-dot" aria-hidden="true" />
-                  ZERO-TRUST VAULT
-                </span>
               </span>
             </NavLink>
           </div>
@@ -100,14 +96,6 @@ export function Layout() {
                   {user.role}
                 </span>
               </div>
-
-              <Link
-                to="/security"
-                className="user-security-link"
-                title="Two-factor authentication settings"
-              >
-                2FA
-              </Link>
 
               <span className="navbar-divider" aria-hidden="true" />
 
@@ -134,6 +122,16 @@ export function Layout() {
       <main id="main-content" className="container" tabIndex={-1}>
         <Outlet />
       </main>
+
+      <footer className="app-footer">
+        <div className="app-footer-inner">
+          <div className="app-footer-brand">
+            <ShieldLockIcon size={15} />
+            <span>TrustVault</span>
+          </div>
+          <span className="muted">Secure Document Workspace</span>
+        </div>
+      </footer>
     </div>
   );
 }

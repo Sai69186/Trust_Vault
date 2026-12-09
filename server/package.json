@@ -13,7 +13,6 @@
     "migrate": "node-pg-migrate up -m migrations",
     "migrate:down": "node-pg-migrate down -m migrations",
     "create-admin": "node scripts/create-admin.js",
-    "create-reset-link": "node scripts/create-reset-link.js",
     "verify-audit": "node scripts/verify-audit.js",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write ."
@@ -28,6 +27,7 @@
     "express-session": "1.19.0",
     "file-type": "^22.3.0",
     "helmet": "8.3.0",
+    "mongodb": "^7.10.0",
     "multer": "2.5.0",
     "node-pg-migrate": "^9.0.1",
     "pg": "8.23.1",

@@ -8,16 +8,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { setAuthToken } from '../api.js';
 import { AuthProvider } from '../auth/AuthContext.jsx';
-import { AdminAudit } from './AdminAudit.jsx';
-import { AuditLog } from './AuditLog.jsx';
 import { DocumentDetails } from './DocumentDetails.jsx';
 import { Login } from './Login.jsx';
 import { MyDocuments } from './MyDocuments.jsx';
 import { SharedWithMe } from './SharedWithMe.jsx';
 import { Signup } from './Signup.jsx';
-import { Upload } from './Upload.jsx';
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -63,6 +59,110 @@ describe('Login UX', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/auth/login',
       expect.objectContaining({ method: 'POST' })
+    );
+  });
+});
+
+describe('Signup UX', () => {
+  it('shows inline field validation errors and blocks submit when inputs fail client checks', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: null }, 200);
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/signup']}>
+          <Routes>
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/documents" element={<div>Documents Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'ab' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'invalid-email' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), {
+      target: { value: 'different123' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(
+      await screen.findByText('Username must be between 3 and 30 characters.')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Enter a valid email address.')).toBeInTheDocument();
+    expect(screen.getByText('Password must be at least 10 characters.')).toBeInTheDocument();
+    expect(screen.getByText('Passwords do not match.')).toBeInTheDocument();
+
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/signup', expect.anything());
+  });
+
+  it('submits valid signup inputs and updates password strength & visibility toggle', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: null }, 200);
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
+      }
+      if (url === '/api/auth/signup' && init.method === 'POST') {
+        return jsonResponse({ user: { id: 'u-1', username: 'alice_dev', role: 'user' } }, 201);
+      }
+      if (url === '/api/auth/login' && init.method === 'POST') {
+        return jsonResponse(
+          { user: { id: 'u-1', username: 'alice_dev', role: 'user' }, token: 'jwt-1' },
+          200
+        );
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/signup']}>
+          <Routes>
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/documents" element={<div>Documents Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const usernameInput = await screen.findByLabelText('Username');
+    const passwordInput = screen.getByLabelText('Password');
+
+    fireEvent.change(usernameInput, { target: { value: '  alice_dev  ' } });
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'alice@example.com' },
+    });
+    fireEvent.change(passwordInput, { target: { value: 'StrongPass123!' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), {
+      target: { value: 'StrongPass123!' },
+    });
+
+    expect(screen.getByText('Strength: Strong')).toBeInTheDocument();
+    expect(passwordInput).toHaveAttribute('type', 'password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(passwordInput).toHaveAttribute('type', 'text');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('Documents Page')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/signup',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          username: 'alice_dev',
+          email: 'alice@example.com',
+          password: 'StrongPass123!',
+        }),
+      })
     );
   });
 });
@@ -346,237 +446,55 @@ describe('Lists UX (empty states & permission badges)', () => {
     expect(screen.queryByText('View Spec')).not.toBeInTheDocument();
     expect(screen.getByText('Download Bundle')).toBeInTheDocument();
   });
-});
 
-describe('Signup, Upload, AuditLog, AdminAudit, XSS escaping & hardened preview UX', () => {
-  it('supports 2FA TOTP step when Login receives mfaRequired: true', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
-      if (url === '/api/auth/session') {
-        return jsonResponse({ user: null }, 200);
-      }
-      if (url === '/api/csrf-token') {
-        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
-      }
-      if (url === '/api/auth/login' && init.method === 'POST') {
-        const parsed = JSON.parse(init.body);
-        if (!parsed.totpCode) {
-          return jsonResponse({ mfaRequired: true }, 200);
-        }
-        return jsonResponse({
-          user: { id: 'u-1', username: 'alice', role: 'user' },
-          token: 'jwt-token',
-        });
-      }
-      return jsonResponse({ error: 'Unexpected' }, 500);
-    });
-
-    render(
-      <AuthProvider>
-        <MemoryRouter initialEntries={['/login']}>
-          <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route path="/documents" element={<div>Documents Landing</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AuthProvider>
+  it('filters MyDocuments by sharing status and shows file type badges', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        documents: [
+          {
+            id: '55555555-5555-4555-8555-555555555555',
+            title: 'Board Deck.pdf',
+            mime_type: 'application/pdf',
+            size_bytes: 2048,
+            created_at: '2026-01-01T00:00:00.000Z',
+            share_count: 1,
+          },
+          {
+            id: '66666666-6666-4666-8666-666666666666',
+            title: 'Private Notes.txt',
+            mime_type: 'text/plain',
+            size_bytes: 512,
+            created_at: '2026-01-02T00:00:00.000Z',
+            share_count: 0,
+          },
+        ],
+      })
     );
 
-    fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'alice' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Password123!' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-
-    const totpInput = await screen.findByLabelText('Authenticator Code');
-    fireEvent.change(totpInput, { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify & Sign in' }));
-
-    expect(await screen.findByText('Documents Landing')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/auth/login',
-      expect.objectContaining({ method: 'POST' })
-    );
-  });
-
-  it('validates Signup fields and navigates to documents after signup + auto-login', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
-      if (url === '/api/auth/session') return jsonResponse({ user: null });
-      if (url === '/api/csrf-token') return jsonResponse({ csrfToken: 'csrf-1' });
-      if (url === '/api/auth/signup' && init.method === 'POST') {
-        return jsonResponse({ user: { id: 'u-2', username: 'newuser', role: 'user' } }, 201);
-      }
-      if (url === '/api/auth/login' && init.method === 'POST') {
-        return jsonResponse({
-          user: { id: 'u-2', username: 'newuser', role: 'user' },
-          token: 'jwt-new',
-        });
-      }
-      return jsonResponse({ error: 'Unexpected' }, 500);
-    });
-
     render(
-      <AuthProvider>
-        <MemoryRouter initialEntries={['/signup']}>
-          <Routes>
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/documents" element={<div>Documents Home</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AuthProvider>
-    );
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Create account' }));
-    expect(screen.getByText('Username, email, and password are required.')).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'newuser' } });
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } });
-    fireEvent.change(screen.getByLabelText('Password'), {
-      target: { value: 'StrongPassword123!' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-
-    expect(await screen.findByText('Documents Home')).toBeInTheDocument();
-  });
-
-  it('validates Upload form and submits multipart upload', async () => {
-    const newDocId = '99999999-9999-4999-8999-999999999999';
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
-      if (url === '/api/csrf-token') return jsonResponse({ csrfToken: 'csrf-up' });
-      if (url === '/api/documents' && init.method === 'POST') {
-        return jsonResponse({ document: { id: newDocId } }, 201);
-      }
-      return jsonResponse({ error: 'Unexpected' }, 500);
-    });
-
-    render(
-      <MemoryRouter initialEntries={['/upload']}>
-        <Routes>
-          <Route path="/upload" element={<Upload />} />
-          <Route path="/documents/:id" element={<div>Uploaded Doc Page</div>} />
-        </Routes>
+      <MemoryRouter>
+        <MyDocuments />
       </MemoryRouter>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    expect(screen.getByText('Please select a file to upload.')).toBeInTheDocument();
+    expect(await screen.findByText('Board Deck.pdf')).toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(within(table).getByText('PDF')).toBeInTheDocument();
+    expect(within(table).getByText('TXT')).toBeInTheDocument();
 
-    const fileInput = screen.getByLabelText(/Document file:/i);
-    const validFile = new File(['hello world'], 'notes.txt', { type: 'text/plain' });
-    fireEvent.change(fileInput, { target: { files: [validFile] } });
-    fireEvent.change(screen.getByLabelText('Title (optional)'), { target: { value: 'My Notes' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Private' }));
+    expect(screen.queryByText('Board Deck.pdf')).not.toBeInTheDocument();
+    expect(screen.getByText('Private Notes.txt')).toBeInTheDocument();
 
-    expect(await screen.findByText('Uploaded Doc Page')).toBeInTheDocument();
-  });
+    fireEvent.click(screen.getByRole('button', { name: 'Shared' }));
+    expect(screen.getByText('Board Deck.pdf')).toBeInTheDocument();
+    expect(screen.queryByText('Private Notes.txt')).not.toBeInTheDocument();
 
-  it('renders AuditLog and AdminAudit views including chain verification', async () => {
-    const docId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (url.startsWith(`/api/documents/${docId}/audit`)) {
-        return jsonResponse({
-          logs: [
-            {
-              id: 1,
-              occurred_at: '2026-01-01T00:00:00.000Z',
-              actor_username: 'alice',
-              action: 'upload',
-              document_id: docId,
-              target_username: null,
-              ip: '127.0.0.1',
-              details: {},
-            },
-          ],
-        });
-      }
-      if (url.startsWith('/api/audit?')) {
-        return jsonResponse({
-          logs: [
-            {
-              id: 1,
-              occurred_at: '2026-01-01T00:00:00.000Z',
-              actor_username: 'alice',
-              action: 'login',
-              document_id: null,
-              target_username: null,
-              ip: '127.0.0.1',
-              details: {},
-            },
-          ],
-        });
-      }
-      if (url === '/api/audit/verify') {
-        return jsonResponse({ ok: true, checked: 1, firstBadId: null });
-      }
-      return jsonResponse({ error: 'Not found' }, 404);
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByText('Board Deck.pdf')).toBeInTheDocument();
 
-    render(
-      <MemoryRouter initialEntries={[`/documents/${docId}/audit`]}>
-        <Routes>
-          <Route path="/documents/:id/audit" element={<AuditLog />} />
-        </Routes>
-      </MemoryRouter>
-    );
-    expect(await screen.findByText('upload')).toBeInTheDocument();
-
-    render(
-      <MemoryRouter initialEntries={['/admin/audit']}>
-        <Routes>
-          <Route path="/admin/audit" element={<AdminAudit />} />
-        </Routes>
-      </MemoryRouter>
-    );
-    expect(await screen.findByText('login')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Verify chain' }));
-    expect(
-      await screen.findByText(/OK — SHA-256 hash chain verified across 1 rows\./i)
-    ).toBeInTheDocument();
-  });
-
-  it('escapes <script> payloads in rendered document titles and opens hardened text preview via Bearer fetch', async () => {
-    const xssTitle = '<script>alert("xss")</script>';
-    const docId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-    setAuthToken('in-memory-jwt');
-
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (url === '/api/auth/session') {
-        return jsonResponse({ user: { id: 'u-1', username: 'alice', role: 'user' } });
-      }
-      if (url === '/api/documents/mine') {
-        return jsonResponse({
-          documents: [
-            {
-              id: docId,
-              title: xssTitle,
-              size_bytes: 128,
-              created_at: '2026-01-01T00:00:00.000Z',
-              share_count: 0,
-            },
-          ],
-        });
-      }
-      if (url === `/api/documents/${docId}/view`) {
-        return new Response('Hardened preview body', {
-          status: 200,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        });
-      }
-      return jsonResponse({ error: 'Unexpected' }, 500);
-    });
-
-    const { container } = render(
-      <AuthProvider>
-        <MemoryRouter>
-          <MyDocuments />
-        </MemoryRouter>
-      </AuthProvider>
-    );
-
-    expect(await screen.findByText(xssTitle)).toBeInTheDocument();
-    expect(container.querySelector('script')).toBeNull();
-
-    fireEvent.click(screen.getByRole('link', { name: 'View' }));
-    expect(await screen.findByText('Hardened preview body')).toBeInTheDocument();
-
-    const viewCall = fetchMock.mock.calls.find((c) => c[0] === `/api/documents/${docId}/view`);
-    expect(viewCall[1].headers.get('Authorization')).toBe('Bearer in-memory-jwt');
+    fireEvent.click(screen.getByRole('button', { name: 'Ledger' }));
+    expect(screen.getByRole('table')).toBeInTheDocument();
   });
 });

@@ -3,19 +3,107 @@
  * MIT License, Copyright (c) vinodjangid07 (Vinod Jangid)
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth.js';
 import { StatusMessage } from '../components/UiFeedback.jsx';
 import '../styles/authForm.css';
 
+const USERNAME_PATTERN = /^[a-zA-Z0-9_]+$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateUsername(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return 'Username is required.';
+  }
+  if (trimmed.length < 3 || trimmed.length > 30) {
+    return 'Username must be between 3 and 30 characters.';
+  }
+  if (!USERNAME_PATTERN.test(trimmed)) {
+    return 'Username may only contain letters, numbers, and underscores.';
+  }
+  return '';
+}
+
+function validateEmail(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return 'Email address is required.';
+  }
+  if (trimmed.length > 255) {
+    return 'Email address must be at most 255 characters.';
+  }
+  if (!EMAIL_PATTERN.test(trimmed)) {
+    return 'Enter a valid email address.';
+  }
+  return '';
+}
+
+function validatePassword(raw) {
+  if (!raw) {
+    return 'Password is required.';
+  }
+  if (raw.length < 10) {
+    return 'Password must be at least 10 characters.';
+  }
+  if (raw.length > 72) {
+    return 'Password must be at most 72 characters.';
+  }
+  return '';
+}
+
+function validateConfirmPassword(confirmRaw, password) {
+  if (!confirmRaw) {
+    return 'Please confirm your password.';
+  }
+  if (confirmRaw !== password) {
+    return 'Passwords do not match.';
+  }
+  return '';
+}
+
+function getPasswordStrength(password) {
+  if (!password) {
+    return { score: 0, label: 'Enter at least 10 characters' };
+  }
+  let score = 0;
+  if (password.length >= 10) score += 1;
+  if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
+  if (/\d/.test(password)) score += 1;
+  if (/[^a-zA-Z0-9]/.test(password) || password.length >= 14) score += 1;
+  if (score === 0) score = 1;
+
+  const labels = {
+    1: 'Weak',
+    2: 'Fair',
+    3: 'Good',
+    4: 'Strong',
+  };
+  return { score, label: labels[score] };
+}
+
 export function Signup() {
   const { user, signup } = useAuth();
   const navigate = useNavigate();
 
+  const usernameRef = useRef(null);
+  const emailRef = useRef(null);
+  const passwordRef = useRef(null);
+  const confirmRef = useRef(null);
+
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [touched, setTouched] = useState({
+    username: false,
+    email: false,
+    password: false,
+    confirmPassword: false,
+  });
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -23,13 +111,49 @@ export function Signup() {
     return <Navigate to="/documents" replace />;
   }
 
+  const fieldErrors = {
+    username: validateUsername(username),
+    email: validateEmail(email),
+    password: validatePassword(password),
+    confirmPassword: validateConfirmPassword(confirmPassword, password),
+  };
+
+  const showError = {
+    username: Boolean((touched.username || submitted) && fieldErrors.username),
+    email: Boolean((touched.email || submitted) && fieldErrors.email),
+    password: Boolean((touched.password || submitted) && fieldErrors.password),
+    confirmPassword: Boolean((touched.confirmPassword || submitted) && fieldErrors.confirmPassword),
+  };
+
+  const strength = getPasswordStrength(password);
+  const hasMinLength = password.length >= 10 && password.length <= 72;
+  const hasLetter = /[a-zA-Z]/.test(password);
+  const hasNumber = /\d/.test(password);
+
+  function markTouched(field) {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
+    setSubmitted(true);
     setError('');
 
-    // Client-side required-field check (UX only; server enforces full Zod schema and role='user').
-    if (!username.trim() || !email.trim() || !password) {
-      setError('Username, email, and password are required.');
+    if (
+      fieldErrors.username ||
+      fieldErrors.email ||
+      fieldErrors.password ||
+      fieldErrors.confirmPassword
+    ) {
+      if (fieldErrors.username) {
+        usernameRef.current?.focus();
+      } else if (fieldErrors.email) {
+        emailRef.current?.focus();
+      } else if (fieldErrors.password) {
+        passwordRef.current?.focus();
+      } else if (fieldErrors.confirmPassword) {
+        confirmRef.current?.focus();
+      }
       return;
     }
 
@@ -73,21 +197,39 @@ export function Signup() {
             Username
           </label>
           <input
+            ref={usernameRef}
             id="signup-username"
             type="text"
-            className="tv-auth-input"
+            className={`tv-auth-input ${
+              showError.username
+                ? 'tv-auth-input--invalid'
+                : touched.username && !fieldErrors.username
+                  ? 'tv-auth-input--valid'
+                  : ''
+            }`}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
+            onBlur={() => markTouched('username')}
             autoComplete="username"
             placeholder="Username"
-            aria-describedby="signup-username-hint"
-            aria-invalid={Boolean(error && !username.trim())}
+            aria-describedby="signup-username-feedback"
+            aria-invalid={showError.username}
             required
           />
         </div>
-        <span id="signup-username-hint" className="tv-auth-hint">
-          3–30 chars: letters, numbers, or _
-        </span>
+        {showError.username ? (
+          <span
+            id="signup-username-feedback"
+            role="alert"
+            className="tv-field-feedback tv-field-feedback--error"
+          >
+            {fieldErrors.username}
+          </span>
+        ) : (
+          <span id="signup-username-feedback" className="tv-auth-hint">
+            3–30 chars: letters, numbers, or _
+          </span>
+        )}
 
         <div className="tv-auth-input-wrap">
           <svg
@@ -105,17 +247,35 @@ export function Signup() {
             Email
           </label>
           <input
+            ref={emailRef}
             id="signup-email"
             type="email"
-            className="tv-auth-input"
+            className={`tv-auth-input ${
+              showError.email
+                ? 'tv-auth-input--invalid'
+                : touched.email && !fieldErrors.email
+                  ? 'tv-auth-input--valid'
+                  : ''
+            }`}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            onBlur={() => markTouched('email')}
             autoComplete="email"
             placeholder="Email"
-            aria-invalid={Boolean(error && !email.trim())}
+            aria-describedby="signup-email-feedback"
+            aria-invalid={showError.email}
             required
           />
         </div>
+        {showError.email && (
+          <span
+            id="signup-email-feedback"
+            role="alert"
+            className="tv-field-feedback tv-field-feedback--error"
+          >
+            {fieldErrors.email}
+          </span>
+        )}
 
         <div className="tv-auth-input-wrap">
           <svg
@@ -133,21 +293,117 @@ export function Signup() {
             Password
           </label>
           <input
+            ref={passwordRef}
             id="signup-password"
-            type="password"
-            className="tv-auth-input"
+            type={showPassword ? 'text' : 'password'}
+            className={`tv-auth-input tv-auth-input--with-toggle ${
+              showError.password
+                ? 'tv-auth-input--invalid'
+                : touched.password && !fieldErrors.password
+                  ? 'tv-auth-input--valid'
+                  : ''
+            }`}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            onBlur={() => markTouched('password')}
             autoComplete="new-password"
             placeholder="Password"
-            aria-describedby="signup-password-hint"
-            aria-invalid={Boolean(error && !password)}
+            aria-describedby="signup-password-feedback"
+            aria-invalid={showError.password}
+            required
+          />
+          <button
+            type="button"
+            className="filter-pill tv-pwd-toggle"
+            onClick={() => setShowPassword((prev) => !prev)}
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+          >
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
+        </div>
+
+        <div className="tv-pwd-strength" aria-live="polite">
+          <div className="tv-pwd-bars" aria-hidden="true">
+            {[1, 2, 3, 4].map((level) => (
+              <span
+                key={level}
+                className={`tv-pwd-bar ${strength.score >= level ? `tv-pwd-bar--${strength.score}` : ''}`}
+              />
+            ))}
+          </div>
+          <div className="tv-pwd-meta">
+            <span>Strength: {strength.label}</span>
+            <span>{password.length}/72</span>
+          </div>
+        </div>
+
+        <ul className="tv-pwd-checks" aria-label="Password requirements">
+          <li className={`tv-pwd-check ${hasMinLength ? 'tv-pwd-check--met' : ''}`}>
+            {hasMinLength ? '✓' : '○'} 10–72 chars
+          </li>
+          <li className={`tv-pwd-check ${hasLetter ? 'tv-pwd-check--met' : ''}`}>
+            {hasLetter ? '✓' : '○'} Letter
+          </li>
+          <li className={`tv-pwd-check ${hasNumber ? 'tv-pwd-check--met' : ''}`}>
+            {hasNumber ? '✓' : '○'} Number
+          </li>
+        </ul>
+
+        {showError.password && (
+          <span
+            id="signup-password-feedback"
+            role="alert"
+            className="tv-field-feedback tv-field-feedback--error"
+          >
+            {fieldErrors.password}
+          </span>
+        )}
+
+        <div className="tv-auth-input-wrap">
+          <svg
+            className="tv-auth-input-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            fill="#2e2e2e"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="M8 1a2 2 0 0 1 2 2v4H6V3a2 2 0 0 1 2-2zm3 6V3a3 3 0 0 0-6 0v4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z" />
+          </svg>
+          <label htmlFor="signup-confirm-password" className="sr-only">
+            Confirm password
+          </label>
+          <input
+            ref={confirmRef}
+            id="signup-confirm-password"
+            type={showPassword ? 'text' : 'password'}
+            className={`tv-auth-input ${
+              showError.confirmPassword
+                ? 'tv-auth-input--invalid'
+                : touched.confirmPassword && !fieldErrors.confirmPassword
+                  ? 'tv-auth-input--valid'
+                  : ''
+            }`}
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            onBlur={() => markTouched('confirmPassword')}
+            autoComplete="new-password"
+            placeholder="Confirm password"
+            aria-describedby="signup-confirm-feedback"
+            aria-invalid={showError.confirmPassword}
             required
           />
         </div>
-        <span id="signup-password-hint" className="tv-auth-hint">
-          Minimum 10 characters
-        </span>
+        {showError.confirmPassword && (
+          <span
+            id="signup-confirm-feedback"
+            role="alert"
+            className="tv-field-feedback tv-field-feedback--error"
+          >
+            {fieldErrors.confirmPassword}
+          </span>
+        )}
 
         <button type="submit" className="tv-auth-submit" disabled={submitting}>
           {submitting ? 'Creating account...' : 'Create account'}

@@ -4,7 +4,7 @@ import { apiFetch } from '../api.js';
 import { AuditCheckIcon } from '../components/Icons.jsx';
 import { EmptyState, LoadingState, StatusMessage } from '../components/UiFeedback.jsx';
 import { WaveInput } from '../components/WaveInput.jsx';
-import { formatLocalDateTime } from '../utils/format.js';
+import { formatAuditDetails, formatLocalDateTime } from '../utils/format.js';
 
 const ACTIONS = [
   'upload',
@@ -121,18 +121,25 @@ export function AdminAudit() {
 
   return (
     <>
-      <div className="page-header">
+      <header className="workbench-header">
         <div>
-          <h1 className="page-title">Admin Audit Log</h1>
-          <p className="page-subtitle">
-            Global immutable event stream with SHA-256 hash-chain integrity verification.
-          </p>
+          <h1 className="workbench-header-title">Admin Audit Log</h1>
         </div>
-        <button type="button" disabled={verifying} onClick={handleVerifyChain}>
-          <AuditCheckIcon size={16} />
-          <span>{verifying ? 'Verifying...' : 'Verify chain'}</span>
-        </button>
-      </div>
+        <div className="workbench-header-right">
+          <div className="wb-metric-strip">
+            <span className="wb-metric-pill">
+              Page <strong>{page}</strong>
+            </span>
+            <span className="wb-metric-pill">
+              Rows <strong>{logs.length}</strong>
+            </span>
+          </div>
+          <button type="button" disabled={verifying} onClick={handleVerifyChain}>
+            <AuditCheckIcon size={16} />
+            <span>{verifying ? 'Verifying...' : 'Verify chain'}</span>
+          </button>
+        </div>
+      </header>
 
       <section className="card">
         <StatusMessage type="error" message={error} onDismiss={() => setError('')} />
@@ -148,6 +155,36 @@ export function AdminAudit() {
             onDismiss={() => setVerifyResult(null)}
           />
         )}
+
+        <div className="filter-pills" role="group" aria-label="Quick action filter">
+          <button
+            type="button"
+            className={`filter-pill ${appliedFilters.action === '' ? 'filter-pill--active' : ''}`}
+            onClick={() => {
+              setActionFilter('');
+              setPage(1);
+              setAppliedFilters((prev) => ({ ...prev, action: '' }));
+            }}
+          >
+            All actions
+          </button>
+          {['upload', 'share', 'revoke', 'view', 'download', 'delete', 'access_denied'].map(
+            (act) => (
+              <button
+                key={act}
+                type="button"
+                className={`filter-pill ${appliedFilters.action === act ? 'filter-pill--active' : ''}`}
+                onClick={() => {
+                  setActionFilter(act);
+                  setPage(1);
+                  setAppliedFilters((prev) => ({ ...prev, action: act }));
+                }}
+              >
+                {act}
+              </button>
+            )
+          )}
+        </div>
 
         <form onSubmit={handleApplyFilters} className="row filter-row">
           <div className="form-group">
@@ -197,7 +234,7 @@ export function AdminAudit() {
           />
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="ledger-table ledger-table--audit">
               <thead>
                 <tr>
                   <th>ID</th>
@@ -211,32 +248,52 @@ export function AdminAudit() {
                 </tr>
               </thead>
               <tbody>
-                {logs.map((row) => (
-                  <tr key={row.id}>
-                    <td className="mono">{row.id}</td>
-                    <td className="tabular">{formatLocalDateTime(row.occurred_at)}</td>
-                    <td>{row.actor_username || 'unknown'}</td>
-                    <td>
-                      <span className={`badge badge-action-${row.action}`}>{row.action}</span>
-                    </td>
-                    <td>
-                      {row.document_id ? (
-                        <Link to={`/documents/${encodeURIComponent(row.document_id)}`}>
-                          {row.document_title || row.document_id}
-                        </Link>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td>{row.target_username || '—'}</td>
-                    <td className="mono">{row.ip || '—'}</td>
-                    <td className="mono">
-                      {row.details && Object.keys(row.details).length > 0
-                        ? JSON.stringify(row.details)
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
+                {logs.map((row) => {
+                  const detailItems = formatAuditDetails(row.details);
+                  return (
+                    <tr key={row.id}>
+                      <td className="mono">{row.id}</td>
+                      <td className="tabular ledger-date-cell">
+                        {formatLocalDateTime(row.occurred_at)}
+                      </td>
+                      <td>
+                        <span className="owner-chip">
+                          <span className="owner-chip-avatar" aria-hidden="true">
+                            {(row.actor_username || '?').slice(0, 1)}
+                          </span>
+                          <span>{row.actor_username || 'unknown'}</span>
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`badge badge-action-${row.action}`}>{row.action}</span>
+                      </td>
+                      <td>
+                        {row.document_id ? (
+                          <Link to={`/documents/${encodeURIComponent(row.document_id)}`}>
+                            {row.document_title || row.document_id}
+                          </Link>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td>{row.target_username || '—'}</td>
+                      <td className="mono">{row.ip || '—'}</td>
+                      <td>
+                        {detailItems.length > 0 ? (
+                          <div className="detail-chips" title={JSON.stringify(row.details)}>
+                            {detailItems.map((item) => (
+                              <span key={item.key} className="detail-chip">
+                                <strong>{item.key}:</strong> {item.value}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

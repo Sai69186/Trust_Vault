@@ -84,10 +84,8 @@ export function createDocumentsRouter({ pool, config, requireAuth }) {
       return res.status(400).json({ error: 'A file upload is required' });
     }
 
-    // Validate extension + magic bytes + active-content/malware scan (ignoring spoofable req.file.mimetype).
-    const { mimeType, originalFilename } = await detectAndValidateFile(req.file, {
-      clamAv: config.clamAv,
-    });
+    // Validate extension + magic bytes (ignoring spoofable req.file.mimetype).
+    const { mimeType, originalFilename } = await detectAndValidateFile(req.file);
 
     // Default title to sanitized originalFilename when omitted/blank; ignore any posted owner/owner_id.
     const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';

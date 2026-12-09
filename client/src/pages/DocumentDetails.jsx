@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { apiFetch, apiUrl, triggerDocumentDownload } from '../api.js';
-import { HardenedPreviewModal } from '../components/HardenedPreviewModal.jsx';
-import { AuditCheckIcon, DownloadIcon, EyeIcon, ShieldLockIcon } from '../components/Icons.jsx';
+import { apiFetch, apiUrl } from '../api.js';
+import { AuditCheckIcon, DownloadIcon, EyeIcon } from '../components/Icons.jsx';
 import {
   ConfirmDialog,
   CopyLinkButton,
@@ -12,7 +11,7 @@ import {
   StatusMessage,
 } from '../components/UiFeedback.jsx';
 import { WaveInput } from '../components/WaveInput.jsx';
-import { formatFileSize, formatLocalDateTime } from '../utils/format.js';
+import { formatFileSize, formatLocalDateTime, getFileBadgeInfo } from '../utils/format.js';
 
 export function DocumentDetails() {
   const { id } = useParams();
@@ -31,7 +30,6 @@ export function DocumentDetails() {
 
   // Confirm dialog state: { type: 'revoke', share } | { type: 'delete' } | null
   const [pendingConfirm, setPendingConfirm] = useState(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
 
   const loadDetails = useCallback(async () => {
     setPageStatus(null);
@@ -201,6 +199,7 @@ export function DocumentDetails() {
 
   const canDownload = doc.my_permission === 'download' || doc.my_permission === 'owner';
   const isOwner = doc.my_permission === 'owner';
+  const typeBadge = getFileBadgeInfo(doc.mime_type, doc.title);
 
   return (
     <>
@@ -210,193 +209,202 @@ export function DocumentDetails() {
         </Link>
       </div>
 
-      <section className="card">
-        <div className="header-row">
-          <div>
-            <h1>{doc.title}</h1>
-            <div className="security-notice">
-              <ShieldLockIcon size={14} />
-              <span>Enforced server-side · No-store cache · Sandboxed inline preview</span>
-            </div>
+      <header className="workbench-header">
+        <div>
+          <div className="doc-title-cell">
+            <span className={`file-type-chip file-type-chip--${typeBadge.tone}`}>
+              {typeBadge.label}
+            </span>
+            <h1 className="workbench-header-title">{doc.title}</h1>
+          </div>
+        </div>
+        <div className="workbench-header-right">
+          <div className="wb-metric-strip">
+            <span className="wb-metric-pill">
+              Size <strong>{formatFileSize(doc.size_bytes)}</strong>
+            </span>
+            <span className="wb-metric-pill">
+              Owner <strong>{doc.owner_username}</strong>
+            </span>
           </div>
           <PermissionBadge permission={doc.my_permission} />
         </div>
+      </header>
 
-        <StatusMessage type="error" message={actionError} onDismiss={() => setActionError('')} />
-        <StatusMessage
-          type="success"
-          message={actionSuccess}
-          onDismiss={() => setActionSuccess('')}
-        />
+      <div className="workbench-split">
+        <section className="card">
+          <div className="header-row">
+            <h2>Access &amp; Controls</h2>
+            <PermissionBadge permission={doc.my_permission} />
+          </div>
 
-        <div className="metadata-grid">
-          <div>
-            <div className="metadata-label">Owner</div>
-            <div className="metadata-value">{doc.owner_username}</div>
-          </div>
-          <div>
-            <div className="metadata-label">MIME Type</div>
-            <div className="metadata-value mono">{doc.mime_type}</div>
-          </div>
-          <div>
-            <div className="metadata-label">Size</div>
-            <div className="metadata-value tabular">{formatFileSize(doc.size_bytes)}</div>
-          </div>
-          <div>
-            <div className="metadata-label">Uploaded (Local)</div>
-            <div className="metadata-value tabular">{formatLocalDateTime(doc.created_at)}</div>
-          </div>
-        </div>
+          <StatusMessage type="error" message={actionError} onDismiss={() => setActionError('')} />
+          <StatusMessage
+            type="success"
+            message={actionSuccess}
+            onDismiss={() => setActionSuccess('')}
+          />
 
-        {/* Never render uploaded file bytes inside our React DOM (no iframe, no dangerouslySetInnerHTML).
-            Links open directly against our same-origin API so the httpOnly cookie is sent and
-            the server enforces authorize() + strict sandbox CSP + Cache-Control: no-store. */}
-        <div className="actions-bar">
-          <a
-            href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
-            className="btn"
-            onClick={(e) => {
-              e.preventDefault();
-              setPreviewOpen(true);
-            }}
-          >
-            <EyeIcon size={15} />
-            <span>View</span>
-          </a>
+          <div className="metadata-grid">
+            <div>
+              <div className="metadata-label">Owner</div>
+              <div className="metadata-value">{doc.owner_username}</div>
+            </div>
+            <div>
+              <div className="metadata-label">MIME Type</div>
+              <div className="metadata-value mono">{doc.mime_type}</div>
+            </div>
+            <div>
+              <div className="metadata-label">Size</div>
+              <div className="metadata-value tabular">{formatFileSize(doc.size_bytes)}</div>
+            </div>
+            <div>
+              <div className="metadata-label">Uploaded (Local)</div>
+              <div className="metadata-value tabular">{formatLocalDateTime(doc.created_at)}</div>
+            </div>
+          </div>
 
-          {canDownload && (
+          {/* Never render uploaded file bytes inside our React DOM (no iframe, no dangerouslySetInnerHTML).
+              Links open directly against our same-origin API so the httpOnly cookie is sent and
+              the server enforces authorize() + strict sandbox CSP + Cache-Control: no-store. */}
+          <div className="actions-bar">
             <a
-              href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/download`)}
-              className="btn btn-secondary"
-              onClick={async (e) => {
-                e.preventDefault();
-                setActionError('');
-                try {
-                  await triggerDocumentDownload(doc.id, doc.title);
-                } catch (err) {
-                  if (err.status === 401) {
-                    navigate('/login', { replace: true });
-                  } else {
-                    setActionError(err.message);
-                  }
-                }
-              }}
+              href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn"
             >
-              <DownloadIcon size={15} />
-              <span>Download</span>
+              <EyeIcon size={15} />
+              <span>View</span>
             </a>
-          )}
 
-          <CopyLinkButton path={`/documents/${doc.id}`} className="btn-secondary" />
-
-          {/* Hidden for UX only - the API refuses non-owners (see loadDocument). */}
-          {isOwner && (
-            <>
-              <Link
-                to={`/documents/${encodeURIComponent(doc.id)}/audit`}
+            {canDownload && (
+              <a
+                href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/download`)}
                 className="btn btn-secondary"
               >
-                <AuditCheckIcon size={15} />
-                <span>View Audit Log</span>
-              </Link>
-              <button
-                type="button"
-                className="btn-danger"
-                disabled={actionBusy}
-                onClick={() => setPendingConfirm({ type: 'delete' })}
-              >
-                Delete document
-              </button>
-            </>
-          )}
-        </div>
-      </section>
+                <DownloadIcon size={15} />
+                <span>Download</span>
+              </a>
+            )}
 
-      {/* Hidden for UX only - the API refuses non-owners (see loadDocument). */}
-      {isOwner && (
-        <section className="card">
-          <h2>Share Document</h2>
-          <p className="page-subtitle">
-            Grant or update access for another registered user. Revocations take effect immediately.
-          </p>
+            <CopyLinkButton path={`/documents/${doc.id}`} className="btn-secondary" />
 
-          <form onSubmit={handleShare} className="row details-table" noValidate>
-            <div className="form-group">
-              <WaveInput
-                id="share-user"
-                label="Username or Email"
-                value={shareTarget}
-                onChange={(e) => setShareTarget(e.target.value)}
-                maxLength={254}
-                aria-invalid={Boolean(actionError && !shareTarget.trim())}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="share-permission">Permission</label>
-              <select
-                id="share-permission"
-                value={sharePermission}
-                onChange={(e) => setSharePermission(e.target.value)}
-              >
-                <option value="view">view</option>
-                <option value="download">download</option>
-              </select>
-            </div>
-
-            <button type="submit" disabled={actionBusy}>
-              Share
-            </button>
-          </form>
-
-          <div className="details-table">
-            <h3>Active Shares ({Array.isArray(doc.shares) ? doc.shares.length : 0})</h3>
-            {!Array.isArray(doc.shares) || doc.shares.length === 0 ? (
-              <EmptyState
-                title="Not shared with anyone yet"
-                description="Use the form above to grant view or download access."
-              />
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Username</th>
-                      <th>Email</th>
-                      <th>Permission</th>
-                      <th>Granted (Local)</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {doc.shares.map((share) => (
-                      <tr key={share.id}>
-                        <td>{share.username}</td>
-                        <td>{share.email}</td>
-                        <td>
-                          <PermissionBadge permission={share.permission} />
-                        </td>
-                        <td className="tabular">{formatLocalDateTime(share.created_at)}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn-danger btn-sm"
-                            disabled={actionBusy}
-                            onClick={() => setPendingConfirm({ type: 'revoke', share })}
-                          >
-                            Revoke
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            {/* Hidden for UX only - the API refuses non-owners (see loadDocument). */}
+            {isOwner && (
+              <>
+                <Link
+                  to={`/documents/${encodeURIComponent(doc.id)}/audit`}
+                  className="btn btn-secondary"
+                >
+                  <AuditCheckIcon size={15} />
+                  <span>View Audit Log</span>
+                </Link>
+                <button
+                  type="button"
+                  className="btn-danger"
+                  disabled={actionBusy}
+                  onClick={() => setPendingConfirm({ type: 'delete' })}
+                >
+                  Delete document
+                </button>
+              </>
             )}
           </div>
         </section>
-      )}
+
+        {/* Hidden for UX only - the API refuses non-owners (see loadDocument). */}
+        {isOwner && (
+          <section className="card">
+            <h2>Share Document</h2>
+
+            <form onSubmit={handleShare} className="row share-form-row details-table" noValidate>
+              <div className="form-group">
+                <WaveInput
+                  id="share-user"
+                  label="Username or Email"
+                  value={shareTarget}
+                  onChange={(e) => setShareTarget(e.target.value)}
+                  maxLength={254}
+                  aria-invalid={Boolean(actionError && !shareTarget.trim())}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="share-permission">Permission</label>
+                <select
+                  id="share-permission"
+                  value={sharePermission}
+                  onChange={(e) => setSharePermission(e.target.value)}
+                >
+                  <option value="view">view (preview only)</option>
+                  <option value="download">download (preview &amp; save)</option>
+                </select>
+              </div>
+
+              <button type="submit" disabled={actionBusy}>
+                Share
+              </button>
+            </form>
+
+            <div className="details-table">
+              <h3>Active Shares ({Array.isArray(doc.shares) ? doc.shares.length : 0})</h3>
+              {!Array.isArray(doc.shares) || doc.shares.length === 0 ? (
+                <EmptyState
+                  title="Not shared with anyone yet"
+                  description="Use the form above to grant access."
+                />
+              ) : (
+                <div className="table-wrap">
+                  <table className="ledger-table">
+                    <thead>
+                      <tr>
+                        <th>Username</th>
+                        <th>Email</th>
+                        <th>Permission</th>
+                        <th>Granted (Local)</th>
+                        <th className="ledger-actions-col">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {doc.shares.map((share) => (
+                        <tr key={share.id}>
+                          <td className="ledger-nowrap">
+                            <span className="owner-chip">
+                              <span className="owner-chip-avatar" aria-hidden="true">
+                                {share.username.slice(0, 1)}
+                              </span>
+                              <span>{share.username}</span>
+                            </span>
+                          </td>
+                          <td className="ledger-nowrap">{share.email}</td>
+                          <td className="ledger-nowrap">
+                            <PermissionBadge permission={share.permission} />
+                          </td>
+                          <td className="tabular ledger-date-cell">
+                            {formatLocalDateTime(share.created_at)}
+                          </td>
+                          <td className="ledger-actions-col">
+                            <button
+                              type="button"
+                              className="btn-danger btn-sm"
+                              disabled={actionBusy}
+                              onClick={() => setPendingConfirm({ type: 'revoke', share })}
+                            >
+                              Revoke
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
 
       <ConfirmDialog
         open={Boolean(pendingConfirm)}
@@ -418,11 +426,6 @@ export function DocumentDetails() {
             executeRevoke(pendingConfirm.share);
           }
         }}
-      />
-
-      <HardenedPreviewModal
-        documentItem={previewOpen ? doc : null}
-        onClose={() => setPreviewOpen(false)}
       />
     </>
   );
