@@ -1977,3 +1977,76 @@ tbody tr:last-child td {
   outline: none;
   border-bottom-color: rgb(199, 114, 255);
 }
+
+/* Distinct Executive Obsidian & Champagne Styling for Dedicated Admin Portal */
+.tv-auth-form.tv-auth-form--admin {
+  background-color: #1c1814;
+  border: 1px solid rgba(214, 195, 165, 0.32);
+  box-shadow: 0 22px 52px rgba(24, 19, 14, 0.45);
+  border-radius: 12px;
+}
+
+.tv-auth-form.tv-auth-form--admin::before {
+  background-color: rgba(214, 195, 165, 0.12);
+  border: 1px solid rgba(214, 195, 165, 0.18);
+  box-shadow: 5px 5px 14px rgba(0, 0, 0, 0.35);
+}
+
+.tv-admin-badge {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.24rem 0.72rem;
+  border-radius: 999px;
+  background: rgba(214, 195, 165, 0.14);
+  border: 1px solid rgba(214, 195, 165, 0.38);
+  color: #e6d7be;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 0.5rem;
+}
+
+.tv-auth-form--admin .tv-auth-heading {
+  color: #f7f3eb;
+  font-size: 2.15rem;
+}
+
+.tv-auth-form--admin .tv-auth-input {
+  color: #f7f3eb;
+  border-bottom-color: #52473a;
+}
+
+.tv-auth-form--admin .tv-auth-input:focus {
+  border-bottom-color: #e6d7be;
+}
+
+.tv-auth-form--admin .tv-auth-input::placeholder {
+  color: #a89b88;
+}
+
+.tv-auth-form--admin .tv-auth-input-icon path {
+  fill: #d6c3a5;
+}
+
+.tv-auth-form--admin .tv-auth-submit {
+  background-color: #e6d7be;
+  color: #181411;
+  font-weight: 700;
+  border-radius: 6px;
+}
+
+.tv-auth-form--admin .tv-auth-submit:hover {
+  background-color: #f3e8d2;
+}
+
+.tv-auth-form--admin .tv-auth-link {
+  color: #d6c3a5;
+}
+
+.tv-auth-form--admin .tv-auth-link:hover {
+  color: #f3e8d2;
+}

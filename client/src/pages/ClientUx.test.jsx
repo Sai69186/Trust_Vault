@@ -9,6 +9,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.jsx';
+import { AdminLogin } from './AdminLogin.jsx';
 import { DocumentDetails } from './DocumentDetails.jsx';
 import { Login } from './Login.jsx';
 import { MyDocuments } from './MyDocuments.jsx';
@@ -60,6 +61,96 @@ describe('Login UX', () => {
       '/api/auth/login',
       expect.objectContaining({ method: 'POST' })
     );
+  });
+});
+
+describe('AdminLogin UX', () => {
+  it('renders dedicated Admin Portal and rejects standard non-admin accounts', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: null }, 200);
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
+      }
+      if (url === '/api/auth/login' && init.method === 'POST') {
+        return jsonResponse(
+          { user: { id: 'u-1', username: 'alice', role: 'user' }, token: 'jwt-u' },
+          200
+        );
+      }
+      if (url === '/api/auth/logout' && init.method === 'POST') {
+        return jsonResponse({ ok: true }, 200);
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/admin/login']}>
+          <Routes>
+            <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/admin/audit" element={<div>Admin Audit Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Admin Login' })).toBeInTheDocument();
+    expect(screen.getByText(/ADMIN PORTAL/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Admin Username'), { target: { value: 'alice' } });
+    fireEvent.change(screen.getByLabelText('Admin Password'), {
+      target: { value: 'StrongPass123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in as Admin' }));
+
+    expect(
+      await screen.findByText('Administrator credentials are required for the Admin Portal.')
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('signs in valid admin credentials and routes to /admin/audit', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === '/api/auth/session') {
+        return jsonResponse({ user: null }, 200);
+      }
+      if (url === '/api/csrf-token') {
+        return jsonResponse({ csrfToken: 'mock-csrf-token' }, 200);
+      }
+      if (url === '/api/auth/login' && init.method === 'POST') {
+        return jsonResponse(
+          { user: { id: 'a-1', username: 'secadmin', role: 'admin' }, token: 'jwt-a' },
+          200
+        );
+      }
+      return jsonResponse({ error: 'Unexpected request' }, 500);
+    });
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/admin/login']}>
+          <Routes>
+            <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/admin/audit" element={<div>Admin Audit Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.change(await screen.findByLabelText('Admin Username'), {
+      target: { value: 'secadmin' },
+    });
+    fireEvent.change(screen.getByLabelText('Admin Password'), {
+      target: { value: 'StrongPass123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in as Admin' }));
+
+    expect(await screen.findByText('Admin Audit Page')).toBeInTheDocument();
   });
 });
 

@@ -115,6 +115,9 @@ export function Login() {
         <Link to="/signup" className="tv-auth-link">
           Need an account? Create one
         </Link>
+        <Link to="/admin/login" className="tv-auth-link">
+          Administrator? Admin Portal
+        </Link>
       </form>
     </div>
   );
