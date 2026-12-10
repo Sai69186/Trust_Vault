@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
 import { withTransaction } from '../db.js';
@@ -26,8 +27,18 @@ const signupSchema = z.object({
     .min(10, 'Password must be at least 10 characters')
     .max(72, 'Password must be at most 72 characters'),
   role: z.enum(['user', 'admin']).default('user'),
+  adminInviteCode: z.string().trim().max(128).optional(),
   autoLogin: z.boolean().optional(),
 });
+
+function timingSafeInviteMatch(provided, expected) {
+  if (typeof provided !== 'string' || !provided || typeof expected !== 'string' || !expected) {
+    return false;
+  }
+  const providedDigest = crypto.createHash('sha256').update(provided).digest();
+  const expectedDigest = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(providedDigest, expectedDigest);
+}
 
 const loginSchema = z.object({
   username: z.string().trim().min(1, 'Username is required').max(30),
@@ -58,11 +69,34 @@ function destroySession(req) {
 export function createAuthRouter({ pool, config, requireAuth }) {
   const router = express.Router();
 
-  // Public registration: defaults to role='user' and allows selecting 'user' or 'admin'.
+  // Public registration: defaults to role='user'. Creating an 'admin' requires matching ADMIN_INVITE_CODE.
   // When autoLogin=true (SPA), also initializes the authenticated session & JWT in the same round-trip.
   router.post('/signup', async (req, res) => {
     const input = signupSchema.parse(req.body ?? {});
     const clientIp = req.ip || null;
+
+    if (input.role === 'admin') {
+      const expectedCode = config.adminInviteCode;
+      if (!expectedCode || !timingSafeInviteMatch(input.adminInviteCode, expectedCode)) {
+        await withTransaction(async (client) => {
+          await writeAudit(client, {
+            req,
+            actor: null,
+            action: 'access_denied',
+            details: {
+              attempted: 'admin_signup',
+              username_attempted: input.username,
+              reason: expectedCode ? 'invalid_invite_code' : 'invite_code_not_configured',
+            },
+          });
+        }, pool);
+        return res.status(403).json({
+          error: expectedCode
+            ? 'Invalid administrator invite code.'
+            : 'Administrator registration requires a server invite code.',
+        });
+      }
+    }
 
     const user = await withTransaction(async (client) => {
       const created = await createUser(client, {

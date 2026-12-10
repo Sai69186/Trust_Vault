@@ -208,7 +208,9 @@ export function DocumentDetails() {
 
   const isOwner = doc.my_permission === 'owner';
   const isAdmin = doc.my_permission === 'admin';
-  const canDownload = doc.my_permission === 'download' || isOwner || isAdmin;
+  const canViewContent =
+    isOwner || doc.my_permission === 'view' || doc.my_permission === 'download';
+  const canDownload = doc.my_permission === 'download' || isOwner;
   const canManageShares = isOwner || isAdmin;
   const typeBadge = getFileBadgeInfo(doc.mime_type, doc.title);
 
@@ -287,15 +289,17 @@ export function DocumentDetails() {
               Links open directly against our same-origin API so the httpOnly cookie is sent and
               the server enforces authorize() + strict sandbox CSP + Cache-Control: no-store. */}
           <div className="actions-bar">
-            <a
-              href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn"
-            >
-              <EyeIcon size={15} />
-              <span>View</span>
-            </a>
+            {canViewContent && (
+              <a
+                href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn"
+              >
+                <EyeIcon size={15} />
+                <span>View</span>
+              </a>
+            )}
 
             {canDownload && (
               <a

@@ -57,6 +57,7 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
       sessionSecret,
       maxUploadMb: 10,
       trustProxy: 1,
+      adminInviteCode: 'ci-admin-invite-code',
     };
     pool = createPool(cfg);
 
@@ -106,12 +107,26 @@ describe.skipIf(!testDatabaseUrl)('Authentication & CSRF integration tests', () 
     expect(userRes.body.user.id).toBeTruthy();
     expect(userRes.body.user.password_hash).toBeUndefined();
 
+    const csrfWrongCode = await getCsrfToken(agent);
+    const wrongCodeRes = await agent
+      .post('/api/auth/signup')
+      .set('X-CSRF-Token', csrfWrongCode)
+      .send({
+        username: 'wrong_code_admin_01',
+        email: 'WrongCodeAdmin@example.com',
+        password: 'StrongPassword123!',
+        role: 'admin',
+        adminInviteCode: 'wrong-invite-code',
+      });
+    expect(wrongCodeRes.status).toBe(403);
+
     const csrf2 = await getCsrfToken(agent);
     const adminRes = await agent.post('/api/auth/signup').set('X-CSRF-Token', csrf2).send({
       username: 'admin_01',
       email: 'Admin@example.com',
       password: 'StrongPassword123!',
       role: 'admin',
+      adminInviteCode: 'ci-admin-invite-code',
     });
 
     expect(adminRes.status).toBe(201);

@@ -155,9 +155,14 @@ export function createDocumentsRouter({ pool, config, requireAuth }) {
   });
 
   // GET /api/documents/:id — document details; active shares visible to owner or admin.
-  router.get('/:id', loadDocument('view'), async (req, res) => {
+  router.get('/:id', loadDocument('read_details'), async (req, res) => {
     const details = await withTransaction(async (client) => {
-      const { doc, permission } = await authorize(req.user, req.document.id, 'view', client);
+      const { doc, permission } = await authorize(
+        req.user,
+        req.document.id,
+        'read_details',
+        client
+      );
       const ownerUsername = await getOwnerUsername(client, doc.owner_id);
 
       const payload = {

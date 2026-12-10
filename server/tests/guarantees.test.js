@@ -712,7 +712,7 @@ describe('G3 PermissionLevels', () => {
 });
 
 describe('G4 OwnersOnly', () => {
-  it('bob (download share) and mallory cannot share, revoke, or delete; admin can view, download, revoke shares, and audit without sharing or deleting', async () => {
+  it('bob (download share) and mallory cannot share, revoke, or delete; admin can inspect metadata, revoke shares, and audit without reading unshared file contents', async () => {
     const { alice, bob, mallory, admin, docId } = await seedUsersAndAgents();
 
     // Alice grants Bob 'download'
@@ -793,8 +793,9 @@ describe('G4 OwnersOnly', () => {
     const docsBeforeAdmin = (await pool.query('SELECT * FROM documents')).rows;
     expect(docsBeforeAdmin.find((d) => d.id === docId).deleted_at).toBeNull();
 
-    // Non-owner admin CANNOT share or delete Alice's document (404),
-    // CAN view, download, list all docs, audit, and revoke any user's share.
+    // Non-owner admin CANNOT read private file contents (view/download -> 404 unless shared),
+    // share, or delete Alice's document (404),
+    // CAN list all docs metadata, read details/shares, audit, and revoke any user's share.
     expect((await alice.get('/api/documents/all')).status).toBe(404);
 
     const adminAllDocs = await admin.get('/api/documents/all');
@@ -806,8 +807,8 @@ describe('G4 OwnersOnly', () => {
     expect(adminDetails.body.my_permission).toBe('admin');
     expect(adminDetails.body.shares.some((s) => s.id === bobShareId)).toBe(true);
 
-    expect((await admin.get(`/api/documents/${docId}/view`)).status).toBe(200);
-    expect((await admin.get(`/api/documents/${docId}/download`)).status).toBe(200);
+    expect((await admin.get(`/api/documents/${docId}/view`)).status).toBe(404);
+    expect((await admin.get(`/api/documents/${docId}/download`)).status).toBe(404);
 
     const adminShare = await admin
       .post(`/api/documents/${docId}/shares`)

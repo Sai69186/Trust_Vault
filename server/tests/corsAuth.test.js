@@ -213,7 +213,7 @@ describe('CORS & session-bound JWT auth flow', () => {
     expect(idempotentLogout.body).toEqual({ ok: true });
   });
 
-  it('creates an admin or user account matching the selected signup role option', async () => {
+  it('creates an admin or user account matching the selected signup role option and enforces ADMIN_INVITE_CODE', async () => {
     const pool = createAuthCorsMockPool();
     const app = createApp({
       pool,
@@ -222,12 +222,36 @@ describe('CORS & session-bound JWT auth flow', () => {
         databaseUrl: 'postgresql://mock/test',
         sessionSecret: secret,
         bcryptRounds: 4,
+        adminInviteCode: 'test-admin-invite-code',
       },
     });
 
     const agent = request.agent(app);
     const csrfRes = await agent.get('/api/csrf-token');
     expect(csrfRes.status).toBe(200);
+
+    const deniedMissingCode = await agent
+      .post('/api/auth/signup')
+      .set('X-CSRF-Token', csrfRes.body.csrfToken)
+      .send({
+        username: 'uninvited_admin',
+        email: 'uninvited@example.com',
+        password: 'StrongPassword123!',
+        role: 'admin',
+      });
+    expect(deniedMissingCode.status).toBe(403);
+
+    const deniedWrongCode = await agent
+      .post('/api/auth/signup')
+      .set('X-CSRF-Token', csrfRes.body.csrfToken)
+      .send({
+        username: 'wrong_code_admin',
+        email: 'wrongcode@example.com',
+        password: 'StrongPassword123!',
+        role: 'admin',
+        adminInviteCode: 'wrong-code',
+      });
+    expect(deniedWrongCode.status).toBe(403);
 
     const adminSignup = await agent
       .post('/api/auth/signup')
@@ -237,6 +261,7 @@ describe('CORS & session-bound JWT auth flow', () => {
         email: 'selected_admin@example.com',
         password: 'StrongPassword123!',
         role: 'admin',
+        adminInviteCode: 'test-admin-invite-code',
       });
     expect(adminSignup.status).toBe(201);
     expect(adminSignup.body.user).toMatchObject({ username: 'selected_admin', role: 'admin' });

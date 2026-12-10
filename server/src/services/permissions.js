@@ -3,7 +3,15 @@ import { getPool } from '../db.js';
 // PostgreSQL UUID syntax (8-4-4-4-12 hex digits) checked before querying to prevent 22P02 cast errors.
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const ACTIONS = ['view', 'download', 'share', 'revoke', 'delete', 'read_audit'];
+export const ACTIONS = [
+  'view',
+  'download',
+  'share',
+  'revoke',
+  'delete',
+  'read_audit',
+  'read_details',
+];
 
 export class NotFoundError extends Error {
   constructor(message = 'Not found') {
@@ -29,9 +37,9 @@ export class ForbiddenError extends Error {
  * - Rule 3: Missing/deleted document, malformed UUID, unauthenticated caller, or no active
  *   share throws NotFoundError (404) so attackers cannot enumerate document IDs.
  *   View-only share asking to download throws ForbiddenError (403).
- * - Rule 4: Only owner can share or delete their document; owner or role='admin' can view,
- *   download, revoke active shares, and read_audit.
- *   Non-admin share recipients can never view shares, audit, share, revoke, or delete.
+ * - Rule 4: Only owner can share or delete their document; owner or role='admin' can read_details,
+ *   revoke active shares, and read_audit. Admins cannot view or download another user's document
+ *   contents unless an active share is explicitly granted to them.
  */
 export async function authorize(user, documentId, action, client = getPool()) {
   if (!ACTIONS.includes(action)) {
@@ -66,9 +74,10 @@ export async function authorize(user, documentId, action, client = getPool()) {
     return { doc, permission: 'owner' };
   }
 
-  // Administrator oversight: admins can view, download, revoke any user's share,
-  // and read document audit logs, while creating shares and deleting documents stay owner-only.
-  if (user.role === 'admin' && ['view', 'download', 'revoke', 'read_audit'].includes(action)) {
+  // Administrator oversight: admins can inspect document metadata/shares ('read_details'),
+  // revoke any user's share ('revoke'), and read document audit logs ('read_audit').
+  // Private file content access ('view', 'download') still requires owner or explicit share grant.
+  if (user.role === 'admin' && ['read_details', 'revoke', 'read_audit'].includes(action)) {
     return { doc, permission: 'admin' };
   }
 
@@ -86,7 +95,7 @@ export async function authorize(user, documentId, action, client = getPool()) {
 
   const { permission } = shareResult.rows[0];
 
-  if (action === 'view') {
+  if (action === 'view' || action === 'read_details') {
     return { doc, permission };
   }
 

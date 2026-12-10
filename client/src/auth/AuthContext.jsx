@@ -92,10 +92,21 @@ export function AuthProvider({ children }) {
     return data.user;
   }
 
-  async function signup({ username, email, password, role = 'user' }) {
+  async function signup({ username, email, password, role = 'user', adminInviteCode }) {
+    const body = {
+      username,
+      email,
+      password,
+      role,
+      autoLogin: true,
+    };
+    if (role === 'admin' && adminInviteCode) {
+      body.adminInviteCode = adminInviteCode;
+    }
+
     const created = await apiFetch('/api/auth/signup', {
       method: 'POST',
-      body: { username, email, password, role, autoLogin: true },
+      body,
     });
     if (role && created?.user?.role && created.user.role !== role) {
       throw new Error(

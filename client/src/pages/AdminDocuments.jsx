@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { apiFetch, apiUrl } from '../api.js';
-import { AuditCheckIcon, DownloadIcon, EyeIcon, FileDocIcon } from '../components/Icons.jsx';
+import { apiFetch } from '../api.js';
+import { AuditCheckIcon, FileDocIcon } from '../components/Icons.jsx';
 import { EmptyState, LoadingState, SearchInput, StatusMessage } from '../components/UiFeedback.jsx';
 import { formatFileSize, formatLocalDateTime, getFileBadgeInfo } from '../utils/format.js';
 
@@ -199,22 +199,6 @@ export function AdminDocuments() {
                       </td>
                       <td className="ledger-actions-col">
                         <div className="actions-bar actions-bar--tight">
-                          <a
-                            href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/view`)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn btn-secondary btn-sm"
-                          >
-                            <EyeIcon size={14} />
-                            <span>View</span>
-                          </a>
-                          <a
-                            href={apiUrl(`/api/documents/${encodeURIComponent(doc.id)}/download`)}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            <DownloadIcon size={14} />
-                            <span>Download</span>
-                          </a>
                           <Link
                             to={`/documents/${encodeURIComponent(doc.id)}`}
                             className="btn btn-sm"

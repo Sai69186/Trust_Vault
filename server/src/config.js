@@ -54,6 +54,7 @@ const envSchema = z.object({
   CLIENT_URL: z.string().optional(),
   RENDER_EXTERNAL_URL: z.string().optional(),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).optional(),
+  ADMIN_INVITE_CODE: z.string().trim().optional(),
 });
 
 /**
@@ -77,6 +78,7 @@ export function loadConfig(overrides = {}) {
     CLIENT_URL: overrides.clientUrl ?? process.env.CLIENT_URL,
     RENDER_EXTERNAL_URL: overrides.renderExternalUrl ?? process.env.RENDER_EXTERNAL_URL,
     BCRYPT_ROUNDS: overrides.bcryptRounds ?? process.env.BCRYPT_ROUNDS,
+    ADMIN_INVITE_CODE: overrides.adminInviteCode ?? process.env.ADMIN_INVITE_CODE,
   };
 
   const parsed = envSchema.safeParse(merged);
@@ -113,5 +115,6 @@ export function loadConfig(overrides = {}) {
     cookieSameSiteExplicit: env.COOKIE_SAMESITE !== undefined,
     corsOrigins,
     bcryptRounds: env.BCRYPT_ROUNDS ?? (env.NODE_ENV === 'test' ? 4 : 10),
+    adminInviteCode: env.ADMIN_INVITE_CODE ?? '',
   };
 }

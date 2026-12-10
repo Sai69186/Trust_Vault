@@ -91,10 +91,12 @@ export function Signup() {
   const emailRef = useRef(null);
   const passwordRef = useRef(null);
   const confirmRef = useRef(null);
+  const inviteCodeRef = useRef(null);
 
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('user');
+  const [adminInviteCode, setAdminInviteCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -103,6 +105,7 @@ export function Signup() {
     email: false,
     password: false,
     confirmPassword: false,
+    adminInviteCode: false,
   });
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
@@ -117,6 +120,8 @@ export function Signup() {
     email: validateEmail(email),
     password: validatePassword(password),
     confirmPassword: validateConfirmPassword(confirmPassword, password),
+    adminInviteCode:
+      role === 'admin' && !adminInviteCode.trim() ? 'Administrator invite code is required.' : '',
   };
 
   const showError = {
@@ -124,6 +129,7 @@ export function Signup() {
     email: Boolean((touched.email || submitted) && fieldErrors.email),
     password: Boolean((touched.password || submitted) && fieldErrors.password),
     confirmPassword: Boolean((touched.confirmPassword || submitted) && fieldErrors.confirmPassword),
+    adminInviteCode: Boolean((touched.adminInviteCode || submitted) && fieldErrors.adminInviteCode),
   };
 
   const strength = getPasswordStrength(password);
@@ -144,7 +150,8 @@ export function Signup() {
       fieldErrors.username ||
       fieldErrors.email ||
       fieldErrors.password ||
-      fieldErrors.confirmPassword
+      fieldErrors.confirmPassword ||
+      fieldErrors.adminInviteCode
     ) {
       if (fieldErrors.username) {
         usernameRef.current?.focus();
@@ -154,6 +161,8 @@ export function Signup() {
         passwordRef.current?.focus();
       } else if (fieldErrors.confirmPassword) {
         confirmRef.current?.focus();
+      } else if (fieldErrors.adminInviteCode) {
+        inviteCodeRef.current?.focus();
       }
       return;
     }
@@ -165,6 +174,7 @@ export function Signup() {
         email: email.trim(),
         password,
         role,
+        adminInviteCode: role === 'admin' ? adminInviteCode.trim() : undefined,
       });
       navigate(createdUser?.role === 'admin' ? '/admin/audit' : '/documents');
     } catch (err) {
@@ -415,17 +425,78 @@ export function Signup() {
             id="signup-role"
             className="tv-auth-select"
             value={role}
-            onChange={(e) => setRole(e.target.value)}
+            onChange={(e) => {
+              const nextRole = e.target.value;
+              setRole(nextRole);
+              if (nextRole !== 'admin') {
+                setAdminInviteCode('');
+              }
+            }}
           >
             <option value="user">User — Manage &amp; share own documents</option>
-            <option value="admin">Admin — Audit all users &amp; documents</option>
+            <option value="admin">Admin — Audit logs &amp; revoke unsafe shares</option>
           </select>
         </div>
         <span className="tv-auth-hint" style={{ marginTop: '2px' }}>
           {role === 'admin'
-            ? 'Selected: Admin — signs into the Audit Portal (/admin/audit).'
+            ? 'Selected: Admin — requires ADMIN_INVITE_CODE and opens /admin/audit.'
             : 'Selected: User — signs into My Documents (/documents).'}
         </span>
+
+        {role === 'admin' && (
+          <>
+            <div className="tv-auth-input-wrap">
+              <svg
+                className="tv-auth-input-icon"
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                fill="#d6c3a5"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path d="M0 8a4 4 0 0 1 7.465-2H14a.5.5 0 0 1 .354.146l1.5 1.5a.5.5 0 0 1 0 .708l-1.5 1.5a.5.5 0 0 1-.708 0L13 9.207l-.646.647a.5.5 0 0 1-.708 0L11 9.207l-.646.647a.5.5 0 0 1-.708 0L9 9.207l-.646.647A.5.5 0 0 1 8 10h-.535A4 4 0 0 1 0 8zm4-3a3 3 0 1 0 2.712 4.285A.5.5 0 0 1 7.163 9h.63l.853-.854a.5.5 0 0 1 .708 0l.646.647.646-.647a.5.5 0 0 1 .708 0l.646.647.646-.647a.5.5 0 0 1 .708 0l.646.647.793-.793-1-1h-6.63a.5.5 0 0 1-.451-.285A3 3 0 0 0 4 5z" />
+                <path d="M4 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0z" />
+              </svg>
+              <label htmlFor="signup-admin-invite-code" className="sr-only">
+                Admin Invite Code
+              </label>
+              <input
+                ref={inviteCodeRef}
+                id="signup-admin-invite-code"
+                type="password"
+                className={`tv-auth-input ${
+                  showError.adminInviteCode
+                    ? 'tv-auth-input--invalid'
+                    : touched.adminInviteCode && !fieldErrors.adminInviteCode
+                      ? 'tv-auth-input--valid'
+                      : ''
+                }`}
+                value={adminInviteCode}
+                onChange={(e) => setAdminInviteCode(e.target.value)}
+                onBlur={() => markTouched('adminInviteCode')}
+                autoComplete="off"
+                placeholder="Admin Invite Code"
+                aria-describedby="signup-invite-feedback"
+                aria-invalid={showError.adminInviteCode}
+                required
+              />
+            </div>
+            {showError.adminInviteCode ? (
+              <span
+                id="signup-invite-feedback"
+                role="alert"
+                className="tv-field-feedback tv-field-feedback--error"
+              >
+                {fieldErrors.adminInviteCode}
+              </span>
+            ) : (
+              <span id="signup-invite-feedback" className="tv-auth-hint">
+                Configured on the server via ADMIN_INVITE_CODE.
+              </span>
+            )}
+          </>
+        )}
 
         <button type="submit" className="tv-auth-submit" disabled={submitting}>
           {submitting ? 'Creating account...' : 'Create account'}

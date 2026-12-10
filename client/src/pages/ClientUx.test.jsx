@@ -263,7 +263,7 @@ describe('Signup UX', () => {
     );
   });
 
-  it('allows selecting admin role during signup and navigates to admin audit', async () => {
+  it('allows selecting admin role with invite code during signup and blocks missing invite code', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
       if (url === '/api/auth/session') {
         return jsonResponse({ user: null }, 200);
@@ -305,6 +305,13 @@ describe('Signup UX', () => {
     fireEvent.change(screen.getByLabelText('Account Role'), { target: { value: 'admin' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('Administrator invite code is required.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Admin Invite Code'), {
+      target: { value: 'SecretInvite123!' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText('Admin Audit Page')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
@@ -317,6 +324,7 @@ describe('Signup UX', () => {
           password: 'StrongPass123!',
           role: 'admin',
           autoLogin: true,
+          adminInviteCode: 'SecretInvite123!',
         }),
       })
     );
@@ -709,7 +717,7 @@ describe('Admin Documents & Revocation UX', () => {
   const docId = '77777777-7777-4777-8777-777777777777';
   const shareId = '88888888-8888-4888-8888-888888888888';
 
-  it('lists all documents for admin with View, Download, Manage Shares, and Audit actions', async () => {
+  it('lists all documents for admin with Manage Shares and Audit actions without View/Download', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       jsonResponse({
         documents: [
@@ -735,21 +743,19 @@ describe('Admin Documents & Revocation UX', () => {
     expect(await screen.findByText('Employee Handbook.pdf')).toBeInTheDocument();
     expect(screen.getByText('alice')).toBeInTheDocument();
     expect(screen.getByText('2 active')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute(
-      'href',
-      `/api/documents/${docId}/view`
-    );
-    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
-      'href',
-      `/api/documents/${docId}/download`
-    );
+    expect(screen.queryByRole('link', { name: 'View' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Download' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage Shares' })).toHaveAttribute(
       'href',
       `/documents/${docId}`
     );
+    expect(screen.getByRole('link', { name: 'Audit' })).toHaveAttribute(
+      'href',
+      `/documents/${docId}/audit`
+    );
   });
 
-  it('allows admin in DocumentDetails to View, Download, Audit, and Revoke user shares without Delete/Share creation', async () => {
+  it('allows admin in DocumentDetails to Audit and Revoke user shares while hiding View, Download, Delete, and Share creation', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
       if (url === `/api/documents/${docId}` && (!init.method || init.method === 'GET')) {
         return jsonResponse({
@@ -789,8 +795,8 @@ describe('Admin Documents & Revocation UX', () => {
     );
 
     expect(await screen.findByText('Shared Policy')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Download' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Download' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View Audit Log' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete document' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();

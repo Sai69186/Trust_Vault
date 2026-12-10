@@ -420,7 +420,7 @@ describe('Audit completeness across all actions and refusals', () => {
       actor_id: bobId,
       action: 'access_denied',
       document_id: null,
-      details: { attempted: 'view', document_id_attempted: missingId },
+      details: { attempted: 'read_details', document_id_attempted: missingId },
     });
 
     // 6. share (Alice grants Bob 'view')

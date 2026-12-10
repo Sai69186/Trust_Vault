@@ -65,18 +65,35 @@ describe('permissions.authorize()', () => {
     }
   });
 
-  it('allows admin for view, download, revoke, read_audit and throws NotFoundError for non-owned share/delete', async () => {
+  it('allows unshared admin only for read_details, revoke, read_audit and throws NotFoundError for view, download, share, delete', async () => {
     const db = createMockDb({ documents: [ACTIVE_DOC] });
 
-    for (const action of ['view', 'download', 'revoke', 'read_audit']) {
+    for (const action of ['read_details', 'revoke', 'read_audit']) {
       const result = await authorize(ADMIN, DOC_ID, action, db);
       expect(result.doc.id).toBe(DOC_ID);
       expect(result.permission).toBe('admin');
     }
 
-    for (const action of ['share', 'delete']) {
+    for (const action of ['view', 'download', 'share', 'delete']) {
       await expect(authorize(ADMIN, DOC_ID, action, db)).rejects.toBeInstanceOf(NotFoundError);
     }
+
+    const dbWithShare = createMockDb({
+      documents: [ACTIVE_DOC],
+      shares: [
+        {
+          document_id: DOC_ID,
+          user_id: ADMIN_ID,
+          permission: 'view',
+          revoked_at: null,
+        },
+      ],
+    });
+    const sharedAdminView = await authorize(ADMIN, DOC_ID, 'view', dbWithShare);
+    expect(sharedAdminView.permission).toBe('view');
+    await expect(authorize(ADMIN, DOC_ID, 'download', dbWithShare)).rejects.toBeInstanceOf(
+      ForbiddenError
+    );
   });
 
   it('throws NotFoundError for stranger on every action (hides existence)', async () => {
